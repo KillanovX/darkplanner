@@ -6,6 +6,7 @@ import { NicheFinderView } from './components/niche/NicheFinderView';
 import { StudioView } from './components/studio/StudioView';
 import { ExportQueueView } from './components/export/ExportQueueView';
 import { SettingsView } from './components/settings/SettingsView';
+import { isWebPreviewMode } from './lib/webFallback';
 
 export const App: React.FC = () => {
   const [section, setSection] = useState<NavSection>('channels');
@@ -58,22 +59,29 @@ export const App: React.FC = () => {
         ffmpegAvailable={ffmpegAvailable}
       />
 
-      <main className="flex-1 min-w-0 h-full overflow-hidden">
-        {section === 'channels' && <ChannelsView onOpenInStudio={handleOpenInStudio} />}
-        {section === 'niche' && <NicheFinderView onGoToSettings={() => setSection('settings')} />}
-        {section === 'studio' && (
-          <StudioView
-            initialProjectId={activeStudioProjectId}
-            onExportStarted={() => setSection('exports')}
-          />
+      <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
+        {isWebPreviewMode() && (
+          <div className="px-4 py-1.5 bg-amber-500/10 border-b border-amber-500/30 text-[11px] text-amber-200 shrink-0">
+            Modo Preview Web (navegador) — para acesso às pastas locais, FFmpeg e CapCut, use a janela do app desktop Electron aberta pelo <code className="font-mono">npm.cmd run dev</code>.
+          </div>
         )}
-        {section === 'exports' && (
-          <ExportQueueView
-            jobs={exportJobs}
-            onClearDone={async () => setExportJobs(await window.darkplanner.clearDoneExports())}
-          />
-        )}
-        {section === 'settings' && <SettingsView onSettingsChanged={refreshSystem} />}
+        <div className="flex-1 min-h-0 overflow-hidden">
+          {section === 'channels' && <ChannelsView onOpenInStudio={handleOpenInStudio} />}
+          {section === 'niche' && <NicheFinderView onGoToSettings={() => setSection('settings')} />}
+          {section === 'studio' && (
+            <StudioView
+              initialProjectId={activeStudioProjectId}
+              onExportStarted={() => setSection('exports')}
+            />
+          )}
+          {section === 'exports' && (
+            <ExportQueueView
+              jobs={exportJobs}
+              onClearDone={async () => setExportJobs(await window.darkplanner.clearDoneExports())}
+            />
+          )}
+          {section === 'settings' && <SettingsView onSettingsChanged={refreshSystem} />}
+        </div>
       </main>
     </div>
   );

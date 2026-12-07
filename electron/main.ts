@@ -24,6 +24,10 @@ interface ExportJob {
   finishedAt?: string;
 }
 
+// Isola userData da v3 para não colidir com o cache do Dark Planner v2.1.23
+app.setName('darkplanner-v3');
+app.setPath('userData', path.join(app.getPath('appData'), 'darkplanner-v3'));
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'dp-media',
