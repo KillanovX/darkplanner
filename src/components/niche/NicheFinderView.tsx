@@ -129,6 +129,15 @@ function getAutoDiscoverBatch(langFilter: string, categoryFilter: string, batchI
   return out;
 }
 
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
 function fmtCompact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -664,10 +673,11 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
           </div>
         </div>
 
-        {/* 3 thumbnails com views + abrir vídeo no YouTube + favoritar + adicionar à fila */}
-        <div className="grid grid-cols-3 gap-1.5">
+        {/* 3 thumbnails com título, views, abrir vídeo no YouTube, favoritar e adicionar à fila */}
+        <div className="grid grid-cols-3 gap-2">
           {ch.topVideos.slice(0, 3).map((v) => {
             const isVidFav = favVideoIds.has(v.videoId);
+            const cleanTitle = decodeHtmlEntities(v.title);
             return (
               <div
                 key={v.videoId}
@@ -675,52 +685,57 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => e.key === 'Enter' && window.darkplanner.openExternal(v.url)}
-                title={`Abrir vídeo no YouTube: ${v.title}`}
-                className="relative aspect-video rounded-md overflow-hidden bg-surface-850 group cursor-pointer"
+                title={`Abrir vídeo no YouTube: ${cleanTitle}`}
+                className="flex flex-col gap-1 group cursor-pointer min-w-0"
               >
-                <img
-                  src={v.thumbnailUrl}
-                  alt={v.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                />
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleSendToChannel(v.title, ch.niche, v.url);
-                  }}
-                  title={targetChannelId ? 'Enviar título para fila do canal' : 'Salvar título no Banco de Ideias'}
-                  className="absolute top-1 left-1 w-6 h-6 rounded-full flex items-center justify-center bg-black/70 backdrop-blur-sm text-zinc-200 hover:text-accent-300 opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <MaterialIcon name="add" size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) =>
-                    handleToggleFavoriteVideo(
-                      {
-                        videoId: v.videoId,
-                        title: v.title,
-                        thumbnailUrl: v.thumbnailUrl,
-                        viewCount: v.viewCount,
-                        url: v.url,
-                        channelId: ch.channelId,
-                        channelTitle: ch.title,
-                        niche: ch.niche,
-                      },
-                      e
-                    )
-                  }
-                  title={isVidFav ? 'Remover vídeo dos favoritos' : 'Favoritar vídeo'}
-                  className={`absolute top-1 right-1 w-6 h-6 rounded-full flex items-center justify-center bg-black/70 backdrop-blur-sm transition-opacity ${
-                    isVidFav ? 'text-rose-400 opacity-100' : 'text-zinc-200 opacity-0 group-hover:opacity-100'
-                  }`}
-                >
-                  <MaterialIcon name={isVidFav ? 'favorite' : 'favorite_border'} size={13} />
-                </button>
-                <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
-                  {fmtCompact(v.viewCount)}
-                </span>
+                <div className="relative aspect-video rounded-md overflow-hidden bg-surface-850">
+                  <img
+                    src={v.thumbnailUrl}
+                    alt={cleanTitle}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSendToChannel(cleanTitle, ch.niche, v.url);
+                    }}
+                    title={targetChannelId ? 'Enviar título para fila do canal' : 'Salvar título no Banco de Ideias'}
+                    className="absolute top-1 left-1 w-6 h-6 rounded-full flex items-center justify-center bg-black/70 backdrop-blur-sm text-zinc-200 hover:text-accent-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    <MaterialIcon name="add" size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) =>
+                      handleToggleFavoriteVideo(
+                        {
+                          videoId: v.videoId,
+                          title: cleanTitle,
+                          thumbnailUrl: v.thumbnailUrl,
+                          viewCount: v.viewCount,
+                          url: v.url,
+                          channelId: ch.channelId,
+                          channelTitle: ch.title,
+                          niche: ch.niche,
+                        },
+                        e
+                      )
+                    }
+                    title={isVidFav ? 'Remover vídeo dos favoritos' : 'Favoritar vídeo'}
+                    className={`absolute top-1 right-1 w-6 h-6 rounded-full flex items-center justify-center bg-black/70 backdrop-blur-sm transition-opacity ${
+                      isVidFav ? 'text-rose-400 opacity-100' : 'text-zinc-200 opacity-0 group-hover:opacity-100'
+                    }`}
+                  >
+                    <MaterialIcon name={isVidFav ? 'favorite' : 'favorite_border'} size={13} />
+                  </button>
+                  <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                    {fmtCompact(v.viewCount)}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug text-zinc-300 group-hover:text-white line-clamp-2 break-words">
+                  {cleanTitle}
+                </p>
               </div>
             );
           })}
@@ -1310,7 +1325,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                               onClick={() => window.darkplanner.openExternal(v.url)}
                               className="text-xs font-semibold text-white hover:text-accent-400 text-left line-clamp-2"
                             >
-                              {v.title}
+                              {decodeHtmlEntities(v.title)}
                             </button>
                             <div className="text-[11px] text-zinc-500 mt-1">
                               {v.channelTitle} · {v.niche}
@@ -1391,7 +1406,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                           onClick={() => window.darkplanner.openExternal(v.url)}
                           className="text-xs font-semibold text-white hover:text-accent-400 text-left line-clamp-2"
                         >
-                          {v.title}
+                          {decodeHtmlEntities(v.title)}
                         </button>
                         <div className="text-[11px] text-zinc-500 mt-1 flex items-center gap-1">
                           <span className="truncate">
