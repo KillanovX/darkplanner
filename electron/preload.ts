@@ -43,6 +43,10 @@ const api = {
   incrementSkillCopy: (id: string) => ipcRenderer.invoke('skills:copy', id),
   deleteSkill: (id: string) => ipcRenderer.invoke('skills:delete', id),
 
+  // Text to Speech
+  listTtsVoices: () => ipcRenderer.invoke('tts:voices'),
+  generateTts: (req: unknown) => ipcRenderer.invoke('tts:generate', req),
+
   // Bloco B: Studio
   listStudioProjects: () => ipcRenderer.invoke('studio:list'),
   createStudioProject: (input: unknown) => ipcRenderer.invoke('studio:create', input),

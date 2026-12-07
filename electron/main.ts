@@ -9,6 +9,7 @@ import { NicheService, NicheSearchParams, SavedNicheIdea, NicheChannelCard } fro
 import { SkillsStore, SkillRecord } from './services/skillsStore';
 import { StudioStore, StudioProject } from './services/studioStore';
 import { FfmpegService } from './services/ffmpegService';
+import { TtsService, TtsGenerateRequest } from './services/ttsService';
 import { buildCapCutDraftFiles } from './services/capcutExporter';
 
 interface ExportJob {
@@ -92,6 +93,7 @@ app.whenReady().then(() => {
   const skillsStore = new SkillsStore(userDataDir);
   const studioStore = new StudioStore(() => settingsStore.get().workspaceRoot);
   const ffmpegService = new FfmpegService(() => settingsStore.get().ffmpegCustomPath);
+  const ttsService = new TtsService(() => settingsStore.get().workspaceRoot, ffmpegService);
 
   // Garante workspace padrão
   fs.mkdirSync(settingsStore.get().workspaceRoot, { recursive: true });
@@ -191,6 +193,10 @@ app.whenReady().then(() => {
   ipcMain.handle('skills:favorite', (_e, id: string) => skillsStore.toggleFavorite(id));
   ipcMain.handle('skills:copy', (_e, id: string) => skillsStore.incrementCopy(id));
   ipcMain.handle('skills:delete', (_e, id: string) => skillsStore.delete(id));
+
+  // ─── Text to Speech + SRT automático ───────────────────────────────────────
+  ipcMain.handle('tts:voices', () => ttsService.listWindowsVoices());
+  ipcMain.handle('tts:generate', (_e, req: TtsGenerateRequest) => ttsService.generate(req));
 
   // ─── Bloco B: Studio ───────────────────────────────────────────────────────
   ipcMain.handle('studio:list', () => studioStore.list());

@@ -68,6 +68,8 @@ export interface NicheChannelTopVideo {
   url: string;
 }
 
+export type NicheTag = 'outlier' | 'novo' | 'tracao' | 'potencial' | 'idade_3_6m' | 'idade_6_12m';
+
 export interface NicheChannelCard {
   channelId: string;
   title: string;
@@ -82,7 +84,7 @@ export interface NicheChannelCard {
   viewsPerMonth: number;
   outlierRatio: number;
   topVideos: NicheChannelTopVideo[];
-  tags: ('outlier' | 'novo' | 'tracao')[];
+  tags: NicheTag[];
   favorite: boolean;
   addedAt: string;
   updatedAt: string;
@@ -485,10 +487,14 @@ export class NicheService {
       const bestVideoViews = chVideos[0]?.viewCount || 0;
       const outlierRatio = Number((bestVideoViews / avgViewsPerVideo).toFixed(2));
 
-      const tags: ('outlier' | 'novo' | 'tracao')[] = [];
-      if (outlierRatio >= 5 || (chVideos[0]?.outlierScore || 0) >= 5) tags.push('outlier');
+      const tags: NicheTag[] = [];
+      // Regra exata do Niche Finder: melhor vídeo >= 5x média do canal, >= 8 vídeos e hit >= 50k views
+      if (outlierRatio >= 5 && videoCount >= 8 && bestVideoViews >= 50_000) tags.push('outlier');
       if (monthsActive <= 12) tags.push('novo');
+      if (monthsActive >= 3 && monthsActive <= 6) tags.push('idade_3_6m');
+      if (monthsActive > 6 && monthsActive <= 12) tags.push('idade_6_12m');
       if (viewsPerMonth >= 100_000) tags.push('tracao');
+      if (viewsPerMonth >= 50_000 && subscriberCount <= 150_000 && videosPerMonth >= 2) tags.push('potencial');
 
       const prev = existingMap.get(ch.id);
       const mergedTop = [...chVideos.map((v) => ({

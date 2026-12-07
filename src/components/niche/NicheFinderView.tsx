@@ -12,7 +12,31 @@ interface NicheFinderViewProps {
   onGoToSettings: () => void;
 }
 
-type FilterPill = 'all' | 'tracao' | 'novo' | 'outlier' | 'favorites' | 'dobra' | 'rss' | 'ideas';
+type FilterPill =
+  | 'all'
+  | 'potencial'
+  | 'tracao'
+  | 'idade_3_6m'
+  | 'idade_6_12m'
+  | 'outlier'
+  | 'novo'
+  | 'virais'
+  | 'favorites'
+  | 'dobra'
+  | 'rss'
+  | 'ideas';
+
+const PILL_DESCRIPTIONS: Partial<Record<FilterPill, string>> = {
+  all: 'Todos os canais descobertos e salvos no seu catálogo local.',
+  potencial: 'Canais com até 150K inscritos, ritmo ativo (≥ 2 vid/mês) e ≥ 50K views/mês.',
+  tracao: 'Canais com forte velocidade de crescimento (≥ 100K views/mês).',
+  idade_3_6m: 'Canais jovens entre 3 e 6 meses de atividade validando nichos recentes.',
+  idade_6_12m: 'Canais entre 6 e 12 meses de operação com tração consistente.',
+  outlier: 'O melhor vídeo fez pelo menos 5x a média de views do canal (mínimo de 8 vídeos e um hit de 50 mil views).',
+  novo: 'Canais criados nos últimos 12 meses.',
+  favorites: 'Seus canais favoritados para referência rápida.',
+  virais: 'Ranking dos vídeos com mais views descobertos em todos os canais do seu catálogo local.',
+};
 
 const DOBRA_ANGLES = [
   'Mistérios Não Resolvidos',
@@ -53,10 +77,13 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
   const [catalog, setCatalog] = useState<NicheChannelCard[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Local filters & live discovery
+  // Filtros completos
   const [searchText, setSearchText] = useState('');
   const [langFilter, setLangFilter] = useState('');
   const [subsFilter, setSubsFilter] = useState<'all' | 'small' | 'mid' | 'large'>('all');
+  const [viewsFilter, setViewsFilter] = useState<'all' | '100k' | '1m' | '10m'>('all');
+  const [videosFilter, setVideosFilter] = useState<'all' | 'lt20' | '20_100' | 'gt100'>('all');
+  const [nicheFilter, setNicheFilter] = useState('');
   const [sortBy, setSortBy] = useState<'outlier' | 'viewsMonth' | 'subs' | 'newest'>('outlier');
   const [discovering, setDiscovering] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
@@ -101,12 +128,20 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     setTimeout(() => setFeedback(null), 3500);
   };
 
+  const uniqueNiches = useMemo(
+    () => Array.from(new Set(catalog.map((c) => c.niche).filter(Boolean))).sort(),
+    [catalog]
+  );
+
   const counts = useMemo(
     () => ({
       all: catalog.length,
+      potencial: catalog.filter((c) => c.tags.includes('potencial')).length,
       tracao: catalog.filter((c) => c.tags.includes('tracao')).length,
-      novo: catalog.filter((c) => c.tags.includes('novo')).length,
+      idade_3_6m: catalog.filter((c) => c.tags.includes('idade_3_6m')).length,
+      idade_6_12m: catalog.filter((c) => c.tags.includes('idade_6_12m')).length,
       outlier: catalog.filter((c) => c.tags.includes('outlier')).length,
+      novo: catalog.filter((c) => c.tags.includes('novo')).length,
       favorites: catalog.filter((c) => c.favorite).length,
     }),
     [catalog]
@@ -116,14 +151,24 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     const q = searchText.trim().toLowerCase();
     return catalog
       .filter((c) => {
+        if (pill === 'potencial' && !c.tags.includes('potencial')) return false;
         if (pill === 'tracao' && !c.tags.includes('tracao')) return false;
+        if (pill === 'idade_3_6m' && !c.tags.includes('idade_3_6m')) return false;
+        if (pill === 'idade_6_12m' && !c.tags.includes('idade_6_12m')) return false;
         if (pill === 'novo' && !c.tags.includes('novo')) return false;
         if (pill === 'outlier' && !c.tags.includes('outlier')) return false;
         if (pill === 'favorites' && !c.favorite) return false;
         if (langFilter && c.language.toLowerCase() !== langFilter) return false;
+        if (nicheFilter && c.niche !== nicheFilter) return false;
         if (subsFilter === 'small' && c.subscriberCount > 50_000) return false;
         if (subsFilter === 'mid' && (c.subscriberCount <= 50_000 || c.subscriberCount > 300_000)) return false;
         if (subsFilter === 'large' && c.subscriberCount <= 300_000) return false;
+        if (viewsFilter === '100k' && c.totalViews < 100_000) return false;
+        if (viewsFilter === '1m' && c.totalViews < 1_000_000) return false;
+        if (viewsFilter === '10m' && c.totalViews < 10_000_000) return false;
+        if (videosFilter === 'lt20' && c.videoCount >= 20) return false;
+        if (videosFilter === '20_100' && (c.videoCount < 20 || c.videoCount > 100)) return false;
+        if (videosFilter === 'gt100' && c.videoCount <= 100) return false;
         if (q && !`${c.title} ${c.niche} ${c.language}`.toLowerCase().includes(q)) return false;
         return true;
       })
@@ -133,7 +178,31 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
         if (sortBy === 'newest') return b.publishedAt.localeCompare(a.publishedAt);
         return b.outlierRatio - a.outlierRatio;
       });
-  }, [catalog, pill, searchText, langFilter, subsFilter, sortBy]);
+  }, [catalog, pill, searchText, langFilter, nicheFilter, subsFilter, viewsFilter, videosFilter, sortBy]);
+
+  const viralVideos = useMemo(() => {
+    const rows: Array<{
+      videoId: string;
+      title: string;
+      thumbnailUrl: string;
+      viewCount: number;
+      url: string;
+      channelTitle: string;
+      niche: string;
+      outlierRatio: number;
+    }> = [];
+    for (const ch of catalog) {
+      for (const v of ch.topVideos) {
+        rows.push({
+          ...v,
+          channelTitle: ch.title,
+          niche: ch.niche,
+          outlierRatio: ch.outlierRatio,
+        });
+      }
+    }
+    return rows.sort((a, b) => b.viewCount - a.viewCount).slice(0, 60);
+  }, [catalog]);
 
   const handleDiscover = async (queryOverride?: string) => {
     const q = (queryOverride ?? searchText).trim();
@@ -240,12 +309,20 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     setIdeaNotes('');
   };
 
-  const isCatalogView = pill === 'all' || pill === 'tracao' || pill === 'novo' || pill === 'outlier' || pill === 'favorites';
+  const isCatalogView =
+    pill === 'all' ||
+    pill === 'potencial' ||
+    pill === 'tracao' ||
+    pill === 'idade_3_6m' ||
+    pill === 'idade_6_12m' ||
+    pill === 'novo' ||
+    pill === 'outlier' ||
+    pill === 'favorites';
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-surface-950">
       {/* Header estilo v2.0.20 */}
-      <header className="px-6 pt-5 pb-3 border-b border-surface-700/60 space-y-4 shrink-0">
+      <header className="px-6 pt-5 pb-3 border-b border-surface-700/60 space-y-3.5 shrink-0">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-accent-500 flex items-center justify-center text-white shadow-lg shadow-accent-500/20">
@@ -282,18 +359,22 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
           </div>
         </div>
 
-        {/* Pills de Descoberta */}
+        {/* Pills de Descoberta (paridade com v2.0.20) */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap text-xs">
             {(
               [
                 ['all', 'Todos', 'apps', counts.all],
+                ['potencial', 'Potencial Forte', 'rocket_launch', counts.potencial],
                 ['tracao', 'Tração Recente', 'trending_up', counts.tracao],
-                ['novo', 'Canais Novos', 'auto_awesome', counts.novo],
+                ['idade_3_6m', '3–6m', 'schedule', counts.idade_3_6m],
+                ['idade_6_12m', '6–12m', 'workspace_premium', counts.idade_6_12m],
                 ['outlier', 'Outliers', 'bolt', counts.outlier],
+                ['novo', 'Canais Novos', 'auto_awesome', counts.novo],
+                ['virais', 'Vídeos Virais', 'whatshot', viralVideos.length || undefined],
                 ['dobra', 'Dobra de Nicho', 'account_tree', undefined],
                 ['rss', 'Monitor RSS', 'rss_feed', rssChannels.length || undefined],
-                ['ideas', 'Banco de Ideias', 'lightbulb', ideas.length || undefined],
+                ['ideas', 'Ideias', 'lightbulb', ideas.length || undefined],
               ] as [FilterPill, string, string, number | undefined][]
             ).map(([id, label, icon, count]) => {
               const active = pill === id;
@@ -302,7 +383,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                 <button
                   key={id}
                   onClick={() => setPill(id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-colors ${
                     active
                       ? isOutlier
                         ? 'bg-pink-500/15 border-pink-500/50 text-pink-300 font-medium'
@@ -310,11 +391,11 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                       : 'bg-surface-900/60 border-surface-700/60 text-zinc-400 hover:text-zinc-200 hover:bg-surface-850'
                   }`}
                 >
-                  <MaterialIcon name={icon} size={15} />
+                  <MaterialIcon name={icon} size={14} />
                   <span>{label}</span>
                   {count !== undefined && (
                     <span
-                      className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                      className={`px-1.5 rounded text-[10px] font-mono ${
                         isOutlier && active ? 'bg-pink-500/30 text-pink-200' : 'bg-surface-800 text-zinc-400'
                       }`}
                     >
@@ -338,6 +419,11 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
             Favoritos ({counts.favorites})
           </button>
         </div>
+
+        {/* Linha explicativa da aba ativa (como no print da v2.0.20) */}
+        {PILL_DESCRIPTIONS[pill] && (
+          <div className="text-[11px] text-zinc-400 pt-0.5">{PILL_DESCRIPTIONS[pill]}</div>
+        )}
       </header>
 
       {feedback && (
@@ -349,15 +435,15 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
       {/* VIEW: CATÁLOGO DE CANAIS (CARDS 3 COLUNAS) */}
       {isCatalogView && (
         <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Barra de busca e filtros */}
+          {/* Barra de busca e filtros completos */}
           <div className="px-6 py-3 bg-surface-900/40 border-b border-surface-700/60 flex flex-wrap items-center gap-2 text-xs shrink-0">
-            <div className="flex-1 min-w-[240px] relative">
+            <div className="flex-1 min-w-[220px] relative">
               <MaterialIcon name="search" size={16} className="text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleDiscover()}
-                placeholder="Buscar por nome, nicho ou pesquisar novos canais na YouTube API..."
+                placeholder="Buscar por nome, nicho ou descobrir novos canais..."
                 className="w-full bg-surface-900 border border-surface-700 rounded-lg pl-9 pr-3 py-2 text-zinc-100"
               />
             </div>
@@ -365,29 +451,66 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
             <select
               value={langFilter}
               onChange={(e) => setLangFilter(e.target.value)}
-              className="bg-surface-900 border border-surface-700 rounded-lg px-2.5 py-2 text-zinc-300"
+              className="bg-surface-900 border border-surface-700 rounded-lg px-2 py-2 text-zinc-300"
             >
-              <option value="">Idioma: Todos</option>
-              <option value="pt">Português</option>
-              <option value="en">Inglês</option>
-              <option value="es">Espanhol</option>
+              <option value="">Idioma</option>
+              <option value="pt">PT</option>
+              <option value="en">EN</option>
+              <option value="es">ES</option>
             </select>
 
             <select
               value={subsFilter}
               onChange={(e) => setSubsFilter(e.target.value as 'all' | 'small' | 'mid' | 'large')}
-              className="bg-surface-900 border border-surface-700 rounded-lg px-2.5 py-2 text-zinc-300"
+              className="bg-surface-900 border border-surface-700 rounded-lg px-2 py-2 text-zinc-300"
             >
-              <option value="all">Inscritos: Todos</option>
+              <option value="all">Inscritos</option>
               <option value="small">&lt; 50K</option>
               <option value="mid">50K – 300K</option>
               <option value="large">&gt; 300K</option>
             </select>
 
             <select
+              value={viewsFilter}
+              onChange={(e) => setViewsFilter(e.target.value as 'all' | '100k' | '1m' | '10m')}
+              className="bg-surface-900 border border-surface-700 rounded-lg px-2 py-2 text-zinc-300"
+            >
+              <option value="all">Views</option>
+              <option value="100k">100K+</option>
+              <option value="1m">1M+</option>
+              <option value="10m">10M+</option>
+            </select>
+
+            <select
+              value={videosFilter}
+              onChange={(e) => setVideosFilter(e.target.value as 'all' | 'lt20' | '20_100' | 'gt100')}
+              className="bg-surface-900 border border-surface-700 rounded-lg px-2 py-2 text-zinc-300"
+            >
+              <option value="all">Vídeos</option>
+              <option value="lt20">&lt; 20</option>
+              <option value="20_100">20 – 100</option>
+              <option value="gt100">&gt; 100</option>
+            </select>
+
+            {uniqueNiches.length > 0 && (
+              <select
+                value={nicheFilter}
+                onChange={(e) => setNicheFilter(e.target.value)}
+                className="bg-surface-900 border border-surface-700 rounded-lg px-2 py-2 text-zinc-300 max-w-[140px]"
+              >
+                <option value="">Categoria</option>
+                {uniqueNiches.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'outlier' | 'viewsMonth' | 'subs' | 'newest')}
-              className="bg-surface-900 border border-surface-700 rounded-lg px-2.5 py-2 text-zinc-300"
+              className="bg-surface-900 border border-surface-700 rounded-lg px-2 py-2 text-zinc-300"
             >
               <option value="outlier">Ordenar: Outlier</option>
               <option value="viewsMonth">Views / mês</option>
@@ -401,7 +524,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent-500 hover:bg-accent-600 disabled:opacity-50 text-white font-medium"
             >
               <MaterialIcon name="travel_explore" size={16} />
-              {discovering ? 'Buscando...' : 'Descobrir Canais'}
+              {discovering ? 'Buscando...' : 'Descobrir'}
             </button>
 
             <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportCatalogFile} className="hidden" />
@@ -441,8 +564,8 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                 <MaterialIcon name="radar" size={38} className="text-zinc-600" />
                 <p className="text-sm font-medium text-zinc-200">Nenhum canal neste filtro ainda</p>
                 <p className="text-xs text-zinc-500 max-w-lg mx-auto">
-                  Digite um nicho acima e clique em <strong>Descobrir Canais</strong> (usando sua chave gratuita da
-                  YouTube Data API v3) para montar seu banco local de canais outliers, ou importe um catálogo JSON.
+                  Digite um nicho acima e clique em <strong>Descobrir</strong> (YouTube Data API v3 gratuita) para
+                  alimentar seu catálogo local de canais, ou importe um arquivo JSON da comunidade.
                 </p>
               </div>
             ) : (
@@ -452,16 +575,20 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                     key={ch.channelId}
                     className="rounded-xl bg-surface-900 border border-surface-700/80 hover:border-accent-500/40 transition-colors p-4 flex flex-col gap-3.5"
                   >
-                    {/* Topo do Card: Avatar + Nome + Badge Outlier + Favoritar */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        {ch.avatarUrl ? (
-                          <img src={ch.avatarUrl} alt={ch.title} className="w-10 h-10 rounded-full object-cover bg-surface-800 shrink-0" />
-                        ) : (
-                          <div className="w-10 h-10 rounded-full bg-surface-800 flex items-center justify-center text-xs font-bold text-accent-400 shrink-0">
-                            {ch.title.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
+                        <div className="relative shrink-0">
+                          {ch.avatarUrl ? (
+                            <img src={ch.avatarUrl} alt={ch.title} className="w-10 h-10 rounded-full object-cover bg-surface-800" />
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-surface-800 flex items-center justify-center text-xs font-bold text-accent-400">
+                              {ch.title.slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <span className="absolute -bottom-1 -right-1 px-1 rounded bg-surface-950 border border-surface-700 text-[8px] font-mono text-zinc-300 uppercase">
+                            {ch.language.slice(0, 2)}
+                          </span>
+                        </div>
                         <div className="min-w-0">
                           <button
                             onClick={() => window.darkplanner.openExternal(`https://www.youtube.com/channel/${ch.channelId}`)}
@@ -469,9 +596,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                           >
                             {ch.title}
                           </button>
-                          <div className="text-[11px] text-zinc-500 truncate">
-                            {ch.niche} · {ch.language.toUpperCase()}
-                          </div>
+                          <div className="text-[11px] text-zinc-500 truncate">{ch.niche}</div>
                         </div>
                       </div>
 
@@ -490,13 +615,12 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                       </div>
                     </div>
 
-                    {/* Tira de 3 thumbnails dos vídeos de destaque */}
                     <div className="grid grid-cols-3 gap-1.5">
                       {ch.topVideos.slice(0, 3).map((v) => (
                         <button
                           key={v.videoId}
                           onClick={() => handleSendToChannel(v.title)}
-                          title={`Clique para enviar "${v.title}" para a fila do canal`}
+                          title={`Enviar "${v.title}" para a fila do canal`}
                           className="relative aspect-video rounded-md overflow-hidden bg-surface-850 group"
                         >
                           <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
@@ -507,7 +631,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                       ))}
                     </div>
 
-                    {/* Grid de 4 KPIs (Inscritos, Views, Vídeos, Outlier) */}
                     <div className="grid grid-cols-4 gap-2 pt-1 text-center">
                       <div>
                         <div className="text-sm font-bold text-white font-mono">{fmtCompact(ch.subscriberCount)}</div>
@@ -527,7 +650,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                       </div>
                     </div>
 
-                    {/* Rodapé técnico */}
                     <div className="pt-2.5 border-t border-surface-700/60 flex items-center justify-between text-[11px] text-zinc-500">
                       <span className="truncate">
                         {fmtChannelAge(ch.publishedAt)} · {ch.videosPerMonth} vid/mês · {fmtCompact(ch.viewsPerMonth)}/mês
@@ -545,6 +667,49 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* VIEW: VÍDEOS VIRAIS */}
+      {pill === 'virais' && (
+        <div className="flex-1 overflow-y-auto p-6">
+          {viralVideos.length === 0 ? (
+            <div className="p-10 rounded-xl border border-dashed border-surface-700 text-center text-xs text-zinc-500">
+              Descubra canais na aba Todos para listar automaticamente os vídeos mais virais do seu catálogo local.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {viralVideos.map((v) => (
+                <div key={v.videoId} className="rounded-xl bg-surface-900 border border-surface-700/80 overflow-hidden flex flex-col">
+                  <div className="relative aspect-video bg-surface-850">
+                    <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
+                    <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/80 text-xs font-mono font-semibold text-white">
+                      {fmtCompact(v.viewCount)} views
+                    </span>
+                  </div>
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                    <div>
+                      <button
+                        onClick={() => window.darkplanner.openExternal(v.url)}
+                        className="text-xs font-semibold text-white hover:text-accent-400 text-left line-clamp-2"
+                      >
+                        {v.title}
+                      </button>
+                      <div className="text-[11px] text-zinc-500 mt-1">
+                        {v.channelTitle} · {v.niche}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleSendToChannel(v.title)}
+                      className="w-full py-1.5 rounded-lg bg-accent-500/15 hover:bg-accent-500/25 border border-accent-500/30 text-xs text-accent-300 font-medium"
+                    >
+                      + Enviar título para fila do canal
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

@@ -235,6 +235,10 @@ export function installWebFallbackIfNeeded(): void {
       writeJson(KEYS.skills, list);
       return list;
     },
+    listTtsVoices: async () => [],
+    generateTts: async () => {
+      throw new Error('Geração de TTS offline/local disponível apenas na janela desktop do Electron.');
+    },
 
     listStudioProjects: async () =>
       readJson<StudioProject[]>(KEYS.projects, []).map((p) => ({

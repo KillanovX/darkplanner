@@ -6,6 +6,7 @@ import { ChannelsView } from './components/channels/ChannelsView';
 import { NicheFinderView } from './components/niche/NicheFinderView';
 import { StudioView } from './components/studio/StudioView';
 import { SrtSyncView } from './components/srt/SrtSyncView';
+import { TtsView } from './components/tts/TtsView';
 import { SkillsLibraryView } from './components/skills/SkillsLibraryView';
 import { ExportQueueView } from './components/export/ExportQueueView';
 import { SettingsView } from './components/settings/SettingsView';
@@ -110,6 +111,14 @@ export const App: React.FC = () => {
           {section === 'srt' && (
             <SrtSyncView
               onProjectCreated={(projectId) => {
+                setActiveStudioProjectId(projectId);
+                setSection('studio');
+              }}
+            />
+          )}
+          {section === 'tts' && (
+            <TtsView
+              onOpenInStudio={(projectId) => {
                 setActiveStudioProjectId(projectId);
                 setSection('studio');
               }}

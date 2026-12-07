@@ -7,6 +7,7 @@ export type NavSection =
   | 'channels'
   | 'studio'
   | 'srt'
+  | 'tts'
   | 'skills'
   | 'niche'
   | 'exports'
@@ -114,6 +115,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Produção</div>
             {navBtn('studio', 'Studio', 'movie_edit')}
             {navBtn('srt', 'Sincronizador SRT', 'subtitles')}
+            {navBtn('tts', 'Text to Speech', 'record_voice_over')}
           </div>
 
           {/* BIBLIOTECA */}

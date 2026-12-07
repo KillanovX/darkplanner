@@ -107,6 +107,8 @@ export interface NicheChannelTopVideo {
   url: string;
 }
 
+export type NicheTag = 'outlier' | 'novo' | 'tracao' | 'potencial' | 'idade_3_6m' | 'idade_6_12m';
+
 export interface NicheChannelCard {
   channelId: string;
   title: string;
@@ -121,7 +123,7 @@ export interface NicheChannelCard {
   viewsPerMonth: number;
   outlierRatio: number;
   topVideos: NicheChannelTopVideo[];
-  tags: ('outlier' | 'novo' | 'tracao')[];
+  tags: NicheTag[];
   favorite: boolean;
   addedAt: string;
   updatedAt: string;
@@ -138,6 +140,23 @@ export interface SkillRecord {
   copyCount: number;
   builtIn: boolean;
   createdAt: string;
+}
+
+export interface TtsGenerateRequest {
+  text: string;
+  title?: string;
+  provider: 'windows-offline' | 'openai';
+  voice?: string;
+  rate?: number;
+  openaiApiKey?: string;
+}
+
+export interface TtsGenerateResult {
+  audioPath: string;
+  srtPath: string;
+  srtContent: string;
+  durationSec: number;
+  provider: 'windows-offline' | 'openai';
 }
 
 // ─── Studio Visual ───────────────────────────────────────────────────────────
@@ -288,6 +307,10 @@ export interface DarkPlannerAPI {
   toggleFavoriteSkill: (id: string) => Promise<SkillRecord[]>;
   incrementSkillCopy: (id: string) => Promise<SkillRecord[]>;
   deleteSkill: (id: string) => Promise<SkillRecord[]>;
+
+  // Text to Speech
+  listTtsVoices: () => Promise<string[]>;
+  generateTts: (req: TtsGenerateRequest) => Promise<TtsGenerateResult>;
 
   // Bloco B: Studio
   listStudioProjects: () => Promise<StudioProjectSummary[]>;

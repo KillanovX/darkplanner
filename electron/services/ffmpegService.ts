@@ -159,17 +159,25 @@ export class FfmpegService {
 
       const vLabel = `v${i}`;
       const frames = Math.max(1, Math.round(dur * fps));
+      const fadeDur = clip.transitionIn && clip.transitionIn !== 'none'
+        ? Math.min(clip.transitionDurationSec ?? 0.4, dur * 0.4)
+        : 0;
+      const fadeChain =
+        fadeDur > 0.05
+          ? `,format=rgba,fade=t=in:st=0:d=${fadeDur.toFixed(2)}:alpha=1,fade=t=out:st=${Math.max(0, dur - fadeDur).toFixed(2)}:d=${fadeDur.toFixed(2)}:alpha=1`
+          : '';
+
       if (isImage && clip.kenBurns && clip.kenBurns !== 'none') {
         const zoomExpr =
           clip.kenBurns === 'zoom-out'
             ? `if(eq(on,1),1.12,max(1.0,zoom-0.0008))`
             : `min(zoom+0.0008,1.14)`;
         filterParts.push(
-          `[${inputIdx}:v]scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase,crop=${width * 2}:${height * 2},zoompan=z='${zoomExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=${fps},setpts=PTS-STARTPTS+${start.toFixed(3)}/TB[${vLabel}]`
+          `[${inputIdx}:v]scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase,crop=${width * 2}:${height * 2},zoompan=z='${zoomExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=${fps}${fadeChain},setpts=PTS-STARTPTS+${start.toFixed(3)}/TB[${vLabel}]`
         );
       } else {
         filterParts.push(
-          `[${inputIdx}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},fps=${fps},setpts=PTS-STARTPTS+${start.toFixed(3)}/TB[${vLabel}]`
+          `[${inputIdx}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},fps=${fps}${fadeChain},setpts=PTS-STARTPTS+${start.toFixed(3)}/TB[${vLabel}]`
         );
       }
 
@@ -196,13 +204,14 @@ export class FfmpegService {
       currentVideoLabel = nextLabel;
     }
 
-    // Áudios (narração + música)
-    const audioLabels: string[] = [];
+    // Áudios (narração + música com ducking automático via sidechaincompress)
+    const narrationLabels: string[] = [];
+    const musicLabels: string[] = [];
     for (let i = 0; i < audioClips.length; i++) {
       const aClip = audioClips[i];
       const dur = Math.max(0.2, aClip.durationSec);
       const delayMs = Math.max(0, Math.round(aClip.startSec * 1000));
-      const vol = aClip.volume ?? (aClip.track === 'music' ? 0.25 : 1.0);
+      const vol = aClip.volume ?? (aClip.track === 'music' ? 0.28 : 1.0);
 
       if (aClip.trimStartSec && aClip.trimStartSec > 0) {
         args.push('-ss', aClip.trimStartSec.toFixed(3));
@@ -211,17 +220,41 @@ export class FfmpegService {
 
       const aLabel = `a${i}`;
       filterParts.push(`[${inputIdx}:a]volume=${vol.toFixed(2)},adelay=${delayMs}|${delayMs}[${aLabel}]`);
-      audioLabels.push(`[${aLabel}]`);
+      if (aClip.track === 'narration') narrationLabels.push(`[${aLabel}]`);
+      else musicLabels.push(`[${aLabel}]`);
       inputIdx += 1;
     }
 
     let hasAudio = false;
-    if (audioLabels.length === 1) {
-      filterParts.push(`${audioLabels[0]}anull[aout]`);
+    if (narrationLabels.length > 0 && musicLabels.length > 0) {
+      if (narrationLabels.length === 1) {
+        filterParts.push(`${narrationLabels[0]}asplit=2[nar_main][nar_sc]`);
+      } else {
+        filterParts.push(
+          `${narrationLabels.join('')}amix=inputs=${narrationLabels.length}:duration=longest:normalize=0,asplit=2[nar_main][nar_sc]`
+        );
+      }
+      if (musicLabels.length === 1) {
+        filterParts.push(`${musicLabels[0]}anull[mus_raw]`);
+      } else {
+        filterParts.push(
+          `${musicLabels.join('')}amix=inputs=${musicLabels.length}:duration=longest:normalize=0[mus_raw]`
+        );
+      }
+      filterParts.push(
+        `[mus_raw][nar_sc]sidechaincompress=threshold=0.03:ratio=6:attack=150:release=600[mus_duck]`
+      );
+      filterParts.push(`[nar_main][mus_duck]amix=inputs=2:duration=longest:normalize=0[aout]`);
       hasAudio = true;
-    } else if (audioLabels.length > 1) {
-      filterParts.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:dropout_transition=2[aout]`);
-      hasAudio = true;
+    } else {
+      const allAudio = [...narrationLabels, ...musicLabels];
+      if (allAudio.length === 1) {
+        filterParts.push(`${allAudio[0]}anull[aout]`);
+        hasAudio = true;
+      } else if (allAudio.length > 1) {
+        filterParts.push(`${allAudio.join('')}amix=inputs=${allAudio.length}:duration=longest:normalize=0[aout]`);
+        hasAudio = true;
+      }
     }
 
     args.push('-filter_complex', filterParts.join(';'));

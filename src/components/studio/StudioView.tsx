@@ -39,6 +39,18 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
   const [snapshots, setSnapshots] = useState<StudioSnapshot[]>([]);
   const [showSnapshots, setShowSnapshots] = useState(false);
 
+  // Undo / Redo + Zoom + Drag/Resize
+  const [undoStack, setUndoStack] = useState<StudioClip[][]>([]);
+  const [redoStack, setRedoStack] = useState<StudioClip[][]>([]);
+  const [pxPerSec, setPxPerSec] = useState<number>(PX_PER_SEC);
+  const dragStateRef = useRef<{
+    clipId: string;
+    mode: 'move' | 'resize';
+    startX: number;
+    origStart: number;
+    origDur: number;
+  } | null>(null);
+
   // Playback state
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -142,12 +154,82 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
     setTimeout(() => setStatusMsg(null), 3000);
   };
 
-  const commitProject = async (next: StudioProject) => {
+  const commitProject = async (next: StudioProject, pushHistory = true) => {
+    if (pushHistory && project) {
+      setUndoStack((s) => [...s.slice(-29), project.clips]);
+      setRedoStack([]);
+    }
     setProject(next);
     const saved = await window.darkplanner.saveStudioProject(next);
     setProject(saved);
     loadList();
   };
+
+  const handleUndo = async () => {
+    if (!project || undoStack.length === 0) return;
+    const prevClips = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((s) => [...s.slice(-29), project.clips]);
+    await commitProject({ ...project, clips: prevClips }, false);
+  };
+
+  const handleRedo = async () => {
+    if (!project || redoStack.length === 0) return;
+    const nextClips = redoStack[redoStack.length - 1];
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((s) => [...s.slice(-29), project.clips]);
+    await commitProject({ ...project, clips: nextClips }, false);
+  };
+
+  // Atalhos Ctrl+Z / Ctrl+Y
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!project) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [project, undoStack, redoStack]);
+
+  // Drag-to-move e drag-to-resize na timeline
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const drag = dragStateRef.current;
+      if (!drag || !project) return;
+      const deltaSec = (e.clientX - drag.startX) / pxPerSec;
+      setProject((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          clips: prev.clips.map((c) => {
+            if (c.id !== drag.clipId) return c;
+            if (drag.mode === 'move') {
+              return { ...c, startSec: Math.max(0, Number((drag.origStart + deltaSec).toFixed(2))) };
+            }
+            return { ...c, durationSec: Math.max(0.3, Number((drag.origDur + deltaSec).toFixed(2))) };
+          }),
+        };
+      });
+    };
+    const onUp = () => {
+      const drag = dragStateRef.current;
+      if (!drag || !project) return;
+      dragStateRef.current = null;
+      window.darkplanner.saveStudioProject(project).then(() => loadList());
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [project, pxPerSec]);
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -441,6 +523,22 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={handleUndo}
+            disabled={undoStack.length === 0}
+            title="Desfazer (Ctrl+Z)"
+            className="p-1.5 rounded-md bg-surface-800 hover:bg-surface-700 disabled:opacity-35 border border-surface-700 text-zinc-200"
+          >
+            <MaterialIcon name="undo" size={16} />
+          </button>
+          <button
+            onClick={handleRedo}
+            disabled={redoStack.length === 0}
+            title="Refazer (Ctrl+Y)"
+            className="p-1.5 rounded-md bg-surface-800 hover:bg-surface-700 disabled:opacity-35 border border-surface-700 text-zinc-200"
+          >
+            <MaterialIcon name="redo" size={16} />
+          </button>
           <button
             onClick={handleFitImagesToNarration}
             title="Distribui todas as imagens/clipes igualmente para cobrir a duração da narração"
@@ -756,24 +854,34 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
               + Destaque
             </button>
           </div>
-          <span className="text-[11px] text-zinc-500">Clique na régua para posicionar a agulha</span>
+          <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+            <MaterialIcon name="zoom_in" size={15} />
+            <input
+              type="range"
+              min="12"
+              max="64"
+              value={pxPerSec}
+              onChange={(e) => setPxPerSec(Number(e.target.value))}
+              className="w-24 accent-accent-500"
+            />
+          </div>
         </div>
 
         <div className="flex-1 overflow-auto relative">
-          <div style={{ minWidth: `${Math.max(800, totalDuration * PX_PER_SEC + 200)}px` }} className="relative">
+          <div style={{ minWidth: `${Math.max(800, totalDuration * pxPerSec + 200)}px` }} className="relative">
             {/* Régua de tempo */}
             <div
               onClick={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
                 const x = e.clientX - rect.left - 160;
-                if (x >= 0) setPlayhead(Number((x / PX_PER_SEC).toFixed(2)));
+                if (x >= 0) setPlayhead(Number((x / pxPerSec).toFixed(2)));
               }}
               className="h-6 border-b border-surface-700/60 flex items-center pl-40 cursor-pointer bg-surface-950/60 select-none"
             >
               {Array.from({ length: Math.ceil(totalDuration / 5) + 1 }).map((_, idx) => (
                 <div
                   key={idx}
-                  style={{ width: `${5 * PX_PER_SEC}px` }}
+                  style={{ width: `${5 * pxPerSec}px` }}
                   className="text-[10px] font-mono text-zinc-500 border-l border-surface-700/60 pl-1 shrink-0"
                 >
                   {idx * 5}s
@@ -783,7 +891,7 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
 
             {/* Agulha (Playhead) */}
             <div
-              style={{ left: `${160 + playhead * PX_PER_SEC}px` }}
+              style={{ left: `${160 + playhead * pxPerSec}px` }}
               className="absolute top-0 bottom-0 w-px bg-accent-400 z-20 pointer-events-none"
             />
 
@@ -800,19 +908,47 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
                     {trackClips.map((clip) => {
                       const isSelected = clip.id === selectedClipId;
                       return (
-                        <button
+                        <div
                           key={clip.id}
-                          onClick={() => setSelectedClipId(clip.id)}
-                          style={{
-                            left: `${clip.startSec * PX_PER_SEC}px`,
-                            width: `${Math.max(24, clip.durationSec * PX_PER_SEC)}px`,
+                          onMouseDown={(e) => {
+                            setSelectedClipId(clip.id);
+                            setUndoStack((s) => [...s.slice(-29), project.clips]);
+                            setRedoStack([]);
+                            dragStateRef.current = {
+                              clipId: clip.id,
+                              mode: 'move',
+                              startX: e.clientX,
+                              origStart: clip.startSec,
+                              origDur: clip.durationSec,
+                            };
                           }}
-                          className={`absolute top-1.5 bottom-1.5 px-2 rounded border text-[11px] truncate text-left transition-colors ${
+                          style={{
+                            left: `${clip.startSec * pxPerSec}px`,
+                            width: `${Math.max(28, clip.durationSec * pxPerSec)}px`,
+                          }}
+                          className={`absolute top-1.5 bottom-1.5 px-2 pr-3 rounded border text-[11px] truncate flex items-center cursor-grab active:cursor-grabbing select-none ${
                             track.chipClass
                           } ${isSelected ? 'ring-2 ring-white/80' : 'opacity-90 hover:opacity-100'}`}
                         >
-                          {clip.track === 'text' ? clip.text || clip.name : clip.name}
-                        </button>
+                          <span className="truncate">{clip.track === 'text' ? clip.text || clip.name : clip.name}</span>
+                          <div
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                              setSelectedClipId(clip.id);
+                              setUndoStack((s) => [...s.slice(-29), project.clips]);
+                              setRedoStack([]);
+                              dragStateRef.current = {
+                                clipId: clip.id,
+                                mode: 'resize',
+                                startX: e.clientX,
+                                origStart: clip.startSec,
+                                origDur: clip.durationSec,
+                              };
+                            }}
+                            title="Arraste para redimensionar duração"
+                            className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-white/40 rounded-r"
+                          />
+                        </div>
                       );
                     })}
                   </div>
