@@ -76,6 +76,60 @@ const TAG_BADGE_MAP: Record<NicheTag, { label: string; className: string }> = {
   novo: { label: 'Novo', className: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30' },
 };
 
+const AUTO_DISCOVER_PACKS: Record<string, Array<{ query: string; days: number }>> = {
+  pt: [
+    { query: 'documentário história antiga mistérios', days: 15 },
+    { query: 'estoicismo psicologia comportamento', days: 30 },
+    { query: 'curiosidades ciência espaço oceano', days: 60 },
+    { query: 'histórias reais crimes mistérios não resolvidos', days: 90 },
+    { query: 'biografia grandes fortunas impérios', days: 30 },
+    { query: 'mitologia civilizações perdidas documentário', days: 15 },
+    { query: 'psicologia sombria manipulação sinais', days: 60 },
+    { query: 'curiosidades bizarras história proibida', days: 90 },
+  ],
+  en: [
+    { query: 'ancient history documentary forgotten civilizations', days: 15 },
+    { query: 'stoicism dark psychology self improvement', days: 30 },
+    { query: 'unsolved mysteries deep sea space facts', days: 60 },
+    { query: 'movie breakdown sci-fi lore explained', days: 90 },
+    { query: 'hidden history empires rise and fall', days: 15 },
+    { query: 'psychology facts human behavior', days: 30 },
+    { query: 'true mystery documentary faceless', days: 60 },
+    { query: 'finance history billionaires documentary', days: 90 },
+  ],
+  es: [
+    { query: 'documental historia antigua civilizaciones perdidas', days: 15 },
+    { query: 'estoicismo psicología oscura disciplina', days: 30 },
+    { query: 'misterios sin resolver ciencia universo', days: 60 },
+    { query: 'psicología del dinero historia fortunas', days: 90 },
+  ],
+  default: [
+    { query: 'history documentary', days: 15 },
+    { query: 'psychology stoicism', days: 30 },
+    { query: 'unsolved mysteries science', days: 60 },
+    { query: 'cinema breakdown documentary', days: 90 },
+  ],
+};
+
+function getAutoDiscoverBatch(langFilter: string, categoryFilter: string, batchIndex: number): Array<{ query: string; days: number }> {
+  if (categoryFilter) {
+    const suffix = langFilter === 'pt' ? 'documentário canal dark' : langFilter === 'es' ? 'documental historia' : 'documentary';
+    return [
+      { query: `${categoryFilter} ${suffix}`, days: 15 },
+      { query: `${categoryFilter} ${suffix}`, days: 60 },
+    ];
+  }
+  const baseLang = langFilter.toLowerCase().split('-')[0];
+  const pool = AUTO_DISCOVER_PACKS[baseLang] || (baseLang ? AUTO_DISCOVER_PACKS.default : [...AUTO_DISCOVER_PACKS.pt.slice(0, 4), ...AUTO_DISCOVER_PACKS.en.slice(0, 4)]);
+  const batchSize = Math.min(4, pool.length);
+  const start = (batchIndex * batchSize) % pool.length;
+  const out: Array<{ query: string; days: number }> = [];
+  for (let i = 0; i < batchSize; i++) {
+    out.push(pool[(start + i) % pool.length]);
+  }
+  return out;
+}
+
 function fmtCompact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -184,6 +238,8 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
   };
 
   const [discovering, setDiscovering] = useState(false);
+  const [discoverProgress, setDiscoverProgress] = useState<string | null>(null);
+  const [discoverBatchIdx, setDiscoverBatchIdx] = useState(0);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -426,26 +482,45 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
 
   const handleDiscover = async (queryOverride?: string) => {
     const q = (queryOverride ?? searchText).trim();
-    if (!q) {
-      setDiscoverError('Digite um nicho ou palavra-chave no campo de busca para descobrir canais via YouTube API.');
-      return;
-    }
     setDiscoverError(null);
     setDiscovering(true);
     try {
-      const updated = await window.darkplanner.discoverNicheChannels({
-        query: q,
-        relevanceLanguage: langFilter || undefined,
-        publishedAfterDays: 90,
-        maxResults: 20,
-      });
-      setCatalog(updated);
-      setPill('all');
-      flash(`Catálogo atualizado (${updated.length} canais salvos localmente).`);
+      if (q) {
+        setDiscoverProgress(`Buscando "${q}"...`);
+        const updated = await window.darkplanner.discoverNicheChannels({
+          query: q,
+          relevanceLanguage: langFilter || undefined,
+          publishedAfterDays: 90,
+          maxResults: 25,
+        });
+        setCatalog(updated);
+        setPill('all');
+        const realCount = updated.filter((c) => !c.isDemo).length;
+        flash(`Descoberta concluída: ${realCount} canal(is) real(is) no catálogo.`);
+      } else {
+        const batch = getAutoDiscoverBatch(langFilter, categoryFilter, discoverBatchIdx);
+        let latest = catalog;
+        for (let i = 0; i < batch.length; i++) {
+          const item = batch[i];
+          setDiscoverProgress(`Varrendo ${i + 1}/${batch.length}: ${item.query.slice(0, 28)}...`);
+          latest = await window.darkplanner.discoverNicheChannels({
+            query: item.query,
+            relevanceLanguage: langFilter || undefined,
+            publishedAfterDays: item.days,
+            maxResults: 20,
+          });
+          setCatalog(latest);
+        }
+        setDiscoverBatchIdx((n) => n + 1);
+        setPill('all');
+        const realCount = latest.filter((c) => !c.isDemo).length;
+        flash(`Varredura automática concluída (${batch.length} nichos): ${realCount} canal(is) real(is) descoberto(s).`);
+      }
     } catch (err) {
       setDiscoverError(err instanceof Error ? err.message : String(err));
     } finally {
       setDiscovering(false);
+      setDiscoverProgress(null);
     }
   };
 
@@ -1000,10 +1075,15 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
             <button
               onClick={() => handleDiscover()}
               disabled={discovering}
+              title={
+                searchText.trim()
+                  ? `Buscar canais para "${searchText.trim()}"`
+                  : 'Varredura automática de nichos dark via YouTube API'
+              }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent-500 hover:bg-accent-600 disabled:opacity-50 text-white font-medium"
             >
               <MaterialIcon name="travel_explore" size={16} />
-              {discovering ? 'Buscando...' : 'Descobrir'}
+              {discovering ? discoverProgress || 'Buscando...' : searchText.trim() ? 'Descobrir' : 'Descobrir Auto'}
             </button>
 
             <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportCatalogFile} className="hidden" />

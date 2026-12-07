@@ -6,7 +6,7 @@ export interface NicheSearchParams {
   query: string;
   regionCode?: string;
   relevanceLanguage?: string;
-  publishedAfterDays?: 7 | 30 | 90 | 365;
+  publishedAfterDays?: number;
   videoDuration?: 'any' | 'short' | 'medium' | 'long';
   maxResults?: number;
 }
