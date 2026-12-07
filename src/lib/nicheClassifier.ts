@@ -9,12 +9,22 @@ export type NicheTag =
   | 'outlier'
   | 'novo';
 
+export const OTHER_MENU_TAGS: NicheTag[] = [
+  'explodindo',
+  'subindo',
+  'alta_tracao',
+  'potencial',
+  'tracao',
+  'outlier',
+];
+
 export interface ClassifiableChannelInput {
   daysActive: number;
   totalViews: number;
   videoCount: number;
   bestVideoViews: number;
   monetized: boolean;
+  excludeMonetizedInOtherMenus?: boolean;
 }
 
 /**
@@ -25,8 +35,8 @@ export interface ClassifiableChannelInput {
  * - Potencial Forte: 15..60 dias e 100k..500k views
  * - Tração Recente: 60..90 dias e > 200k views
  * - Outliers: melhor vídeo >= 5x média do canal, >= 8 vídeos e hit >= 50k views
- * - Monetizados 3-6m: monetizado, 90..180 dias E NÃO presente nos outros menus acima
- * - Monetizados 6-12m: monetizado, 180..365 dias E NÃO presente nos outros menus acima
+ * - Monetizados 3-6m: monetizado, 90..180 dias (opcionalmente excluindo canais presentes nos outros menus)
+ * - Monetizados 6-12m: monetizado, 180..365 dias (opcionalmente excluindo canais presentes nos outros menus)
  * - Canais Novos: <= 365 dias
  */
 export function classifyChannelTags(input: ClassifiableChannelInput): { tags: NicheTag[]; outlierRatio: number } {
@@ -34,6 +44,7 @@ export function classifyChannelTags(input: ClassifiableChannelInput): { tags: Ni
   const videos = Math.max(1, input.videoCount);
   const avgViews = Math.max(1, input.totalViews / videos);
   const outlierRatio = Number((input.bestVideoViews / avgViews).toFixed(2));
+  const excludeOthers = input.excludeMonetizedInOtherMenus ?? true;
 
   const tags: NicheTag[] = [];
 
@@ -51,10 +62,8 @@ export function classifyChannelTags(input: ClassifiableChannelInput): { tags: Ni
   if (isTracaoRecente) tags.push('tracao');
   if (isOutlier) tags.push('outlier');
 
-  // REGRA DE EXCLUSÃO: menus Monetizados 3-6m e 6-12m NÃO incluem canais monetizados
-  // que já aparecem em outros menus (com ícone de monetizado).
   const inOtherMenu = isExplodindo || isSubindo || isAltaTracao || isPotencial || isTracaoRecente || isOutlier;
-  if (input.monetized && !inOtherMenu) {
+  if (input.monetized && (!excludeOthers || !inOtherMenu)) {
     if (days >= 90 && days <= 180) tags.push('monetizado_3_6m');
     else if (days > 180 && days <= 365) tags.push('monetizado_6_12m');
   }
@@ -62,4 +71,23 @@ export function classifyChannelTags(input: ClassifiableChannelInput): { tags: Ni
   if (days <= 365) tags.push('novo');
 
   return { tags, outlierRatio };
+}
+
+/**
+ * Avalia dinamicamente se um canal pertence aos menus Monetizados 3–6m ou 6–12m
+ * respeitando o toggle ON/OFF de exclusão de canais já listados em outros menus.
+ */
+export function matchesMonetizedMenu(
+  channel: { publishedAt: string; monetized: boolean; tags: NicheTag[] },
+  menu: 'monetizado_3_6m' | 'monetizado_6_12m',
+  excludeInOtherMenus: boolean,
+  nowMs = Date.now()
+): boolean {
+  if (!channel.monetized) return false;
+  if (excludeInOtherMenus && channel.tags.some((t) => OTHER_MENU_TAGS.includes(t))) {
+    return false;
+  }
+  const days = Math.max(1, (nowMs - (Date.parse(channel.publishedAt) || nowMs)) / 86_400_000);
+  if (menu === 'monetizado_3_6m') return days >= 90 && days <= 180;
+  return days > 180 && days <= 365;
 }

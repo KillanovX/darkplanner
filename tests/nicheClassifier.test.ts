@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyChannelTags } from '../src/lib/nicheClassifier';
+import { classifyChannelTags, matchesMonetizedMenu } from '../src/lib/nicheClassifier';
 import { buildDemoNicheCatalog } from '../src/lib/nicheSeed';
 
 describe('nicheClassifier regras exatas e exclusão de monetizados', () => {
@@ -37,6 +37,20 @@ describe('nicheClassifier regras exatas e exclusão de monetizados', () => {
     });
     expect(res.tags).toContain('outlier');
     expect(res.tags).not.toContain('monetizado_3_6m');
+  });
+
+  it('toggle ON/OFF controla exclusão nos menus Monetizados 3-6m e 6-12m', () => {
+    const nowMs = Date.now();
+    const published210d = new Date(nowMs - 210 * 86_400_000).toISOString();
+    const channel = {
+      publishedAt: published210d,
+      monetized: true,
+      tags: ['outlier', 'novo'] as ('outlier' | 'novo')[],
+    };
+    // Toggle ON (excluir canais já em outros menus) -> fora de Monetizados 6-12m
+    expect(matchesMonetizedMenu(channel, 'monetizado_6_12m', true, nowMs)).toBe(false);
+    // Toggle OFF (incluir todos os monetizados da faixa) -> entra em Monetizados 6-12m
+    expect(matchesMonetizedMenu(channel, 'monetizado_6_12m', false, nowMs)).toBe(true);
   });
 
   it('inclui canal monetizado em 3-6m e 6-12m quando NÃO aparece em nenhum outro menu', () => {

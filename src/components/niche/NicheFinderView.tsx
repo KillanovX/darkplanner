@@ -9,6 +9,7 @@ import {
   TrackedRssChannel,
 } from '../../types';
 import { buildDemoNicheCatalog } from '../../lib/nicheSeed';
+import { matchesMonetizedMenu } from '../../lib/nicheClassifier';
 import { MaterialIcon } from '../MaterialIcon';
 import { NicheFoldingMap } from './NicheFoldingMap';
 
@@ -52,9 +53,9 @@ const PILL_DESCRIPTIONS: Partial<Record<FilterPill, string>> = {
   potencial: 'Entre 15 e 60 dias com 100 mil a 500 mil views.',
   tracao: 'Entre 60 e 90 dias e mais de 200 mil views.',
   monetizado_3_6m:
-    'Canais monetizados com 3 a 6 meses de postagem: aprovados no programa de parcerias e ainda no começo (exclui canais já listados nos outros menus).',
+    'Canais monetizados com 3 a 6 meses de postagem: aprovados no programa de parcerias e ainda no começo.',
   monetizado_6_12m:
-    'Canais monetizados com 6 a 12 meses de postagem: receita comprovada e nicho validado (exclui canais já listados nos outros menus).',
+    'Canais monetizados com 6 a 12 meses de postagem: receita comprovada e nicho validado.',
   outlier:
     'O melhor vídeo fez pelo menos 5x a média de views do canal (mínimo de 8 vídeos e um hit de 50 mil views).',
   novo: 'Canais com até 12 meses de postagem.',
@@ -162,6 +163,25 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
   const [maxAgeDays, setMaxAgeDays] = useState<number>(0);
   const [minOutlier, setMinOutlier] = useState<number>(0);
   const [hideDemo, setHideDemo] = useState<boolean>(false);
+  const [excludeMonetizedInOtherMenus, setExcludeMonetizedInOtherMenus] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dp3_exclude_monetized_other_menus') !== '0';
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleExcludeMonetized = () => {
+    setExcludeMonetizedInOtherMenus((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('dp3_exclude_monetized_other_menus', next ? '1' : '0');
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
 
   const [discovering, setDiscovering] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
@@ -239,14 +259,14 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
       alta_tracao: catalog.filter((c) => c.tags.includes('alta_tracao')).length,
       potencial: catalog.filter((c) => c.tags.includes('potencial')).length,
       tracao: catalog.filter((c) => c.tags.includes('tracao')).length,
-      monetizado_3_6m: catalog.filter((c) => c.tags.includes('monetizado_3_6m')).length,
-      monetizado_6_12m: catalog.filter((c) => c.tags.includes('monetizado_6_12m')).length,
+      monetizado_3_6m: catalog.filter((c) => matchesMonetizedMenu(c, 'monetizado_3_6m', excludeMonetizedInOtherMenus)).length,
+      monetizado_6_12m: catalog.filter((c) => matchesMonetizedMenu(c, 'monetizado_6_12m', excludeMonetizedInOtherMenus)).length,
       outlier: catalog.filter((c) => c.tags.includes('outlier')).length,
       novo: catalog.filter((c) => c.tags.includes('novo')).length,
       favChannels: catalog.filter((c) => c.favorite).length,
       favoritesTotal: catalog.filter((c) => c.favorite).length + favoriteVideos.length,
     }),
-    [catalog, favoriteVideos]
+    [catalog, favoriteVideos, excludeMonetizedInOtherMenus]
   );
 
   const matchesCommonFilters = (c: NicheChannelCard, q: string): boolean => {
@@ -285,8 +305,8 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
         if (pill === 'alta_tracao' && !c.tags.includes('alta_tracao')) return false;
         if (pill === 'potencial' && !c.tags.includes('potencial')) return false;
         if (pill === 'tracao' && !c.tags.includes('tracao')) return false;
-        if (pill === 'monetizado_3_6m' && !c.tags.includes('monetizado_3_6m')) return false;
-        if (pill === 'monetizado_6_12m' && !c.tags.includes('monetizado_6_12m')) return false;
+        if (pill === 'monetizado_3_6m' && !matchesMonetizedMenu(c, 'monetizado_3_6m', excludeMonetizedInOtherMenus)) return false;
+        if (pill === 'monetizado_6_12m' && !matchesMonetizedMenu(c, 'monetizado_6_12m', excludeMonetizedInOtherMenus)) return false;
         if (pill === 'novo' && !c.tags.includes('novo')) return false;
         if (pill === 'outlier' && !c.tags.includes('outlier')) return false;
         if (pill === 'favorites' && !c.favorite) return false;
@@ -315,6 +335,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     maxAgeDays,
     minOutlier,
     hideDemo,
+    excludeMonetizedInOtherMenus,
     sortBy,
   ]);
 
@@ -790,9 +811,41 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
           })}
         </div>
 
-        {/* Descrição da seção ativa + Favoritos + Filtro Avançado */}
-        <div className="flex items-center justify-between gap-3 pt-0.5">
-          <div className="text-[11px] text-zinc-400">{PILL_DESCRIPTIONS[pill] || ''}</div>
+        {/* Descrição da seção ativa + Toggle Exclusão Monetizados + Favoritos + Filtro Avançado */}
+        <div className="flex items-center justify-between gap-3 pt-0.5 flex-wrap">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="text-[11px] text-zinc-400">{PILL_DESCRIPTIONS[pill] || ''}</div>
+
+            {(pill === 'monetizado_3_6m' || pill === 'monetizado_6_12m') && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={excludeMonetizedInOtherMenus}
+                onClick={handleToggleExcludeMonetized}
+                className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] transition-colors ${
+                  excludeMonetizedInOtherMenus
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-surface-900 border-surface-700 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <span
+                  className={`w-7 h-4 rounded-full relative transition-colors flex items-center px-0.5 ${
+                    excludeMonetizedInOtherMenus ? 'bg-emerald-500' : 'bg-surface-700'
+                  }`}
+                >
+                  <span
+                    className={`w-3 h-3 rounded-full bg-white transition-transform ${
+                      excludeMonetizedInOtherMenus ? 'translate-x-3' : 'translate-x-0'
+                    }`}
+                  />
+                </span>
+                <span>Excluir canais já em outros menus</span>
+                <span className="font-mono text-[10px] uppercase">
+                  {excludeMonetizedInOtherMenus ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            )}
+          </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -1034,6 +1087,16 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                   <option value={10}>10x+</option>
                 </select>
               </div>
+
+              <label className="inline-flex items-center gap-1.5 text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={excludeMonetizedInOtherMenus}
+                  onChange={handleToggleExcludeMonetized}
+                  className="rounded border-surface-600 bg-surface-900"
+                />
+                Monetizados: excluir já listados em outros menus
+              </label>
 
               <label className="inline-flex items-center gap-1.5 text-zinc-300 cursor-pointer">
                 <input
