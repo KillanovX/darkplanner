@@ -518,9 +518,17 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     }
   };
 
-  const handleSendToChannel = async (title: string) => {
+  const handleSendToChannel = async (title: string, niche = 'Geral', referenceUrl?: string) => {
     if (!targetChannelId) {
-      flash('Crie um canal primeiro na aba Gestão de Canais.');
+      const updated = await window.darkplanner.saveNicheIdea({
+        niche,
+        subniche: '',
+        titleIdea: title,
+        referenceUrl,
+        notes: 'Salvo automaticamente (nenhum canal criado em Gestão de Canais ainda).',
+      });
+      setIdeas(updated);
+      flash('Nenhum canal criado ainda — título salvo na aba Ideias.');
       return;
     }
     await window.darkplanner.addVideosBatch(targetChannelId, [title]);
@@ -656,18 +664,18 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
           </div>
         </div>
 
-        {/* 3 thumbnails com views + botão de favoritar vídeo */}
+        {/* 3 thumbnails com views + abrir vídeo no YouTube + favoritar + adicionar à fila */}
         <div className="grid grid-cols-3 gap-1.5">
           {ch.topVideos.slice(0, 3).map((v) => {
             const isVidFav = favVideoIds.has(v.videoId);
             return (
               <div
                 key={v.videoId}
-                onClick={() => handleSendToChannel(v.title)}
+                onClick={() => window.darkplanner.openExternal(v.url)}
                 role="button"
                 tabIndex={0}
-                onKeyDown={(e) => e.key === 'Enter' && handleSendToChannel(v.title)}
-                title={`Clique para enviar "${v.title}" para a fila do canal`}
+                onKeyDown={(e) => e.key === 'Enter' && window.darkplanner.openExternal(v.url)}
+                title={`Abrir vídeo no YouTube: ${v.title}`}
                 className="relative aspect-video rounded-md overflow-hidden bg-surface-850 group cursor-pointer"
               >
                 <img
@@ -675,6 +683,17 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                   alt={v.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                 />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSendToChannel(v.title, ch.niche, v.url);
+                  }}
+                  title={targetChannelId ? 'Enviar título para fila do canal' : 'Salvar título no Banco de Ideias'}
+                  className="absolute top-1 left-1 w-6 h-6 rounded-full flex items-center justify-center bg-black/70 backdrop-blur-sm text-zinc-200 hover:text-accent-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                >
+                  <MaterialIcon name="add" size={14} />
+                </button>
                 <button
                   type="button"
                   onClick={(e) =>
@@ -1262,10 +1281,20 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                         key={v.videoId}
                         className="rounded-xl bg-surface-900 border border-surface-700/80 overflow-hidden flex flex-col"
                       >
-                        <div className="relative aspect-video bg-surface-850">
-                          <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
+                        <div
+                          onClick={() => window.darkplanner.openExternal(v.url)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => e.key === 'Enter' && window.darkplanner.openExternal(v.url)}
+                          title="Abrir vídeo no YouTube"
+                          className="relative aspect-video bg-surface-850 cursor-pointer group"
+                        >
+                          <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                           <button
-                            onClick={() => handleToggleFavoriteVideo(v)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleFavoriteVideo(v);
+                            }}
                             title="Remover vídeo dos favoritos"
                             className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/75 text-rose-400 flex items-center justify-center"
                           >
@@ -1320,20 +1349,30 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                     key={v.videoId}
                     className="rounded-xl bg-surface-900 border border-surface-700/80 overflow-hidden flex flex-col"
                   >
-                    <div className="relative aspect-video bg-surface-850">
-                      <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
+                    <div
+                      onClick={() => window.darkplanner.openExternal(v.url)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => e.key === 'Enter' && window.darkplanner.openExternal(v.url)}
+                      title="Abrir vídeo no YouTube"
+                      className="relative aspect-video bg-surface-850 cursor-pointer group"
+                    >
+                      <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                       <button
-                        onClick={() =>
-                          handleToggleFavoriteVideo({
-                            videoId: v.videoId,
-                            title: v.title,
-                            thumbnailUrl: v.thumbnailUrl,
-                            viewCount: v.viewCount,
-                            url: v.url,
-                            channelId: v.channelId,
-                            channelTitle: v.channelTitle,
-                            niche: v.niche,
-                          })
+                        onClick={(e) =>
+                          handleToggleFavoriteVideo(
+                            {
+                              videoId: v.videoId,
+                              title: v.title,
+                              thumbnailUrl: v.thumbnailUrl,
+                              viewCount: v.viewCount,
+                              url: v.url,
+                              channelId: v.channelId,
+                              channelTitle: v.channelTitle,
+                              niche: v.niche,
+                            },
+                            e
+                          )
                         }
                         title={isFav ? 'Remover vídeo dos favoritos' : 'Favoritar vídeo'}
                         className={`absolute top-2 right-2 w-7 h-7 rounded-full bg-black/75 flex items-center justify-center ${
