@@ -10,6 +10,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsChanged })
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [ffmpeg, setFfmpeg] = useState<FfmpegStatus | null>(null);
   const [saved, setSaved] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTestResult, setKeyTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const handleTestKey = async () => {
+    if (!settings?.youtubeApiKey.trim()) {
+      setKeyTestResult({ ok: false, message: 'Cole sua YouTube API Key antes de testar.' });
+      return;
+    }
+    setTestingKey(true);
+    setKeyTestResult(null);
+    try {
+      await window.darkplanner.saveSettings(settings);
+      const url = new URL('https://www.googleapis.com/youtube/v3/videos');
+      url.searchParams.set('part', 'id');
+      url.searchParams.set('chart', 'mostPopular');
+      url.searchParams.set('maxResults', '1');
+      url.searchParams.set('key', settings.youtubeApiKey.trim());
+      const res = await fetch(url.toString());
+      if (!res.ok) {
+        const text = await res.text();
+        setKeyTestResult({ ok: false, message: `Erro YouTube API (${res.status}): ${text.slice(0, 180)}` });
+      } else {
+        setKeyTestResult({
+          ok: true,
+          message: 'Chave válida e salva! Você já pode usar o botão Descobrir no Niche Finder.',
+        });
+        onSettingsChanged();
+      }
+    } catch (err) {
+      setKeyTestResult({ ok: false, message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setTestingKey(false);
+    }
+  };
 
   useEffect(() => {
     (async () => {
@@ -103,13 +138,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsChanged })
           <div className="grid grid-cols-3 gap-3">
             <label className="col-span-2 space-y-1">
               <span className="text-zinc-400">YouTube API Key</span>
-              <input
-                type="password"
-                value={settings.youtubeApiKey}
-                onChange={(e) => setSettings({ ...settings, youtubeApiKey: e.target.value })}
-                placeholder="AIza..."
-                className="w-full bg-surface-850 border border-surface-700 rounded-md px-3 py-2 text-zinc-100 font-mono"
-              />
+              <div className="flex gap-1.5">
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  value={settings.youtubeApiKey}
+                  onChange={(e) => setSettings({ ...settings, youtubeApiKey: e.target.value })}
+                  placeholder="AIza..."
+                  className="flex-1 bg-surface-850 border border-surface-700 rounded-md px-3 py-2 text-zinc-100 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((v) => !v)}
+                  title={showKey ? 'Ocultar chave' : 'Mostrar chave'}
+                  className="px-2.5 rounded-md bg-surface-800 border border-surface-700 text-zinc-300 hover:text-white"
+                >
+                  <MaterialIcon name={showKey ? 'visibility_off' : 'visibility'} size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestKey}
+                  disabled={testingKey}
+                  className="px-3 rounded-md bg-accent-500/20 hover:bg-accent-500/30 border border-accent-500/40 text-accent-300 font-medium shrink-0 disabled:opacity-50"
+                >
+                  {testingKey ? 'Testando...' : 'Testar chave'}
+                </button>
+              </div>
             </label>
             <label className="space-y-1">
               <span className="text-zinc-400">RPM padrão (US$)</span>
@@ -123,6 +176,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsChanged })
               />
             </label>
           </div>
+          {keyTestResult && (
+            <div
+              className={`p-2.5 rounded-lg border text-xs ${
+                keyTestResult.ok
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                  : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+              }`}
+            >
+              {keyTestResult.message}
+            </div>
+          )}
         </div>
 
         <div className="p-4 rounded-xl bg-surface-900 border border-surface-700/70 space-y-3">

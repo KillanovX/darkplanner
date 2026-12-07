@@ -92,9 +92,10 @@ export const App: React.FC = () => {
 
       <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
         {isWebPreviewMode() && (
-          <div className="px-4 py-1.5 bg-amber-500/10 border-b border-amber-500/30 text-[11px] text-amber-200 shrink-0">
-            Modo Preview Web (navegador) — para acesso às pastas locais, FFmpeg, YouTube API e CapCut, use a janela do
-            app desktop Electron aberta pelo <code className="font-mono">npm.cmd run dev</code>.
+          <div className="px-4 py-1.5 bg-sky-500/10 border-b border-sky-500/30 text-[11px] text-sky-200 shrink-0">
+            Modo Navegador — Niche Finder (YouTube API), Canais, Roteiros, Skills e Favoritos funcionam aqui. Pastas
+            locais, Monitor RSS, TTS offline, FFmpeg e CapCut exigem o app desktop Electron (
+            <code className="font-mono">npm.cmd run dev</code>).
           </div>
         )}
         <div className="flex-1 min-h-0 overflow-hidden">
