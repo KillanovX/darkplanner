@@ -13,7 +13,6 @@ import {
   TrackedRssChannel,
 } from '../types';
 import { classifyChannelTags } from './nicheClassifier';
-import { buildDemoNicheCatalog } from './nicheSeed';
 
 const KEYS = {
   settings: 'dp3_settings',
@@ -22,7 +21,6 @@ const KEYS = {
   ideas: 'dp3_ideas',
   catalog: 'dp3_catalog',
   favVideos: 'dp3_fav_videos',
-  demoDismissed: 'dp3_demo_dismissed',
   skills: 'dp3_skills',
   projects: 'dp3_projects',
 };
@@ -61,7 +59,6 @@ function normalizeWebChannel(ch: Partial<NicheChannelCard> & { channelId: string
     outlierRatio: bestVideoViews > 0 ? outlierRatio : Number(ch.outlierRatio || 0),
     monetized,
     facelessPct: typeof ch.facelessPct === 'number' ? ch.facelessPct : 75,
-    isDemo: ch.isDemo,
     topVideos,
     tags,
     favorite: Boolean(ch.favorite),
@@ -71,14 +68,16 @@ function normalizeWebChannel(ch: Partial<NicheChannelCard> & { channelId: string
 }
 
 function readWebCatalog(): NicheChannelCard[] {
-  const raw = localStorage.getItem(KEYS.catalog);
-  if (raw === null && localStorage.getItem(KEYS.demoDismissed) !== '1') {
-    const seed = buildDemoNicheCatalog();
-    writeJson(KEYS.catalog, seed);
-    return seed;
+  const parsed = readJson<Array<NicheChannelCard & { isDemo?: boolean }>>(KEYS.catalog, []);
+  const hadDemo = parsed.some((c) => Boolean(c?.isDemo) || String(c?.channelId || '').startsWith('UC_DEMO_'));
+  const clean = parsed
+    .filter((c) => Boolean(c?.channelId) && !c.isDemo && !c.channelId.startsWith('UC_DEMO_'))
+    .map(normalizeWebChannel);
+  if (hadDemo) {
+    writeJson(KEYS.catalog, clean);
   }
-  const parsed = readJson<NicheChannelCard[]>(KEYS.catalog, []);
-  return parsed.filter((c) => Boolean(c?.channelId)).map(normalizeWebChannel);
+  localStorage.removeItem('dp3_demo_dismissed');
+  return clean;
 }
 
 async function fetchYouTubeOutliersWeb(
@@ -436,7 +435,6 @@ export function installWebFallbackIfNeeded(): void {
           outlierRatio,
           monetized,
           facelessPct: prev?.facelessPct ?? 75,
-          isDemo: false,
           topVideos: mergedTop,
           tags,
           favorite: prev?.favorite || false,
@@ -463,12 +461,6 @@ export function installWebFallbackIfNeeded(): void {
     },
     removeNicheCatalogChannel: async (channelId) => {
       const list = readWebCatalog().filter((c) => c.channelId !== channelId);
-      writeJson(KEYS.catalog, list);
-      return list;
-    },
-    clearDemoNicheCatalog: async () => {
-      localStorage.setItem(KEYS.demoDismissed, '1');
-      const list = readWebCatalog().filter((c) => !c.isDemo);
       writeJson(KEYS.catalog, list);
       return list;
     },

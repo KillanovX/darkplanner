@@ -43,7 +43,6 @@ const api = {
   toggleFavoriteNicheChannel: (channelId: string) => ipcRenderer.invoke('niche:catalog-favorite', channelId),
   toggleMonetizedNicheChannel: (channelId: string) => ipcRenderer.invoke('niche:catalog-monetized', channelId),
   removeNicheCatalogChannel: (channelId: string) => ipcRenderer.invoke('niche:catalog-remove', channelId),
-  clearDemoNicheCatalog: () => ipcRenderer.invoke('niche:catalog-clear-demo'),
   importNicheCatalog: (channels: unknown[]) => ipcRenderer.invoke('niche:catalog-import', channels),
   listFavoriteVideos: () => ipcRenderer.invoke('niche:fav-videos-list'),
   toggleFavoriteVideo: (video: unknown) => ipcRenderer.invoke('niche:fav-videos-toggle', video),

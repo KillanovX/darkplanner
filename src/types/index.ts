@@ -167,7 +167,6 @@ export interface NicheChannelCard {
   outlierRatio: number;
   monetized: boolean;
   facelessPct: number;
-  isDemo?: boolean;
   topVideos: NicheChannelTopVideo[];
   tags: NicheTag[];
   favorite: boolean;
@@ -373,7 +372,6 @@ export interface DarkPlannerAPI {
   toggleFavoriteNicheChannel: (channelId: string) => Promise<NicheChannelCard[]>;
   toggleMonetizedNicheChannel: (channelId: string) => Promise<NicheChannelCard[]>;
   removeNicheCatalogChannel: (channelId: string) => Promise<NicheChannelCard[]>;
-  clearDemoNicheCatalog: () => Promise<NicheChannelCard[]>;
   importNicheCatalog: (channels: NicheChannelCard[]) => Promise<NicheChannelCard[]>;
   listFavoriteVideos: () => Promise<FavoriteVideoRecord[]>;
   toggleFavoriteVideo: (video: Omit<FavoriteVideoRecord, 'savedAt'>) => Promise<FavoriteVideoRecord[]>;

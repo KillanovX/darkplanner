@@ -8,7 +8,6 @@ import {
   SavedNicheIdea,
   TrackedRssChannel,
 } from '../../types';
-import { buildDemoNicheCatalog } from '../../lib/nicheSeed';
 import { matchesMonetizedMenu } from '../../lib/nicheClassifier';
 import { MaterialIcon } from '../MaterialIcon';
 import { NicheFoldingMap } from './NicheFoldingMap';
@@ -192,7 +191,7 @@ function primaryBadgeTag(ch: NicheChannelCard, activePill: FilterPill): NicheTag
 }
 
 export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings }) => {
-  const [pill, setPill] = useState<FilterPill>('explodindo');
+  const [pill, setPill] = useState<FilterPill>('all');
   const [channels, setChannels] = useState<ChannelRecord[]>([]);
   const [targetChannelId, setTargetChannelId] = useState<string>('');
   const [catalog, setCatalog] = useState<NicheChannelCard[]>([]);
@@ -216,7 +215,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
   const [minVideosPerMonth, setMinVideosPerMonth] = useState<number>(0);
   const [maxAgeDays, setMaxAgeDays] = useState<number>(0);
   const [minOutlier, setMinOutlier] = useState<number>(0);
-  const [hideDemo, setHideDemo] = useState<boolean>(false);
   const [excludeMonetizedInOtherMenus, setExcludeMonetizedInOtherMenus] = useState<boolean>(() => {
     try {
       return localStorage.getItem('dp3_exclude_monetized_other_menus') !== '0';
@@ -269,15 +267,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
       ]);
       setChannels(ch);
       if (ch[0]) setTargetChannelId(ch[0].id);
-
-      // Se o catálogo inicial estiver vazio e o usuário não dispensou o demo, carrega o seed sintético
-      if (cat.length === 0 && localStorage.getItem('dp3_demo_dismissed') !== '1') {
-        const seeded = await window.darkplanner.importNicheCatalog(buildDemoNicheCatalog());
-        setCatalog(seeded);
-      } else {
-        setCatalog(cat);
-      }
-
+      setCatalog(cat);
       setFavoriteVideos(favVids);
       setRssChannels(tracked);
       setIdeas(saved);
@@ -290,7 +280,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
   };
 
   const favVideoIds = useMemo(() => new Set(favoriteVideos.map((v) => v.videoId)), [favoriteVideos]);
-  const hasDemoItems = useMemo(() => catalog.some((c) => c.isDemo), [catalog]);
 
   const uniqueCategories = useMemo(
     () => Array.from(new Set(catalog.map((c) => c.category).filter(Boolean))).sort(),
@@ -303,9 +292,8 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     if (minVideosPerMonth > 0) n++;
     if (maxAgeDays > 0) n++;
     if (minOutlier > 0) n++;
-    if (hideDemo) n++;
     return n;
-  }, [minFaceless, minVideosPerMonth, maxAgeDays, minOutlier, hideDemo]);
+  }, [minFaceless, minVideosPerMonth, maxAgeDays, minOutlier]);
 
   const counts = useMemo(
     () => ({
@@ -347,7 +335,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     if (minVideosPerMonth > 0 && c.videosPerMonth < minVideosPerMonth) return false;
     if (maxAgeDays > 0 && getChannelDaysActive(c.publishedAt) > maxAgeDays) return false;
     if (minOutlier > 0 && c.outlierRatio < minOutlier) return false;
-    if (hideDemo && c.isDemo) return false;
     if (q && !`${c.title} ${c.category} ${c.niche} ${c.language}`.toLowerCase().includes(q)) return false;
     return true;
   };
@@ -390,7 +377,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     minVideosPerMonth,
     maxAgeDays,
     minOutlier,
-    hideDemo,
     excludeMonetizedInOtherMenus,
     sortBy,
   ]);
@@ -416,7 +402,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
       if (categoryFilter && ch.category !== categoryFilter) continue;
       if (monetizedFilter === 'yes' && !ch.monetized) continue;
       if (monetizedFilter === 'no' && ch.monetized) continue;
-      if (hideDemo && ch.isDemo) continue;
       for (const v of ch.topVideos) {
         if (q && !`${v.title} ${ch.title} ${ch.niche} ${ch.category}`.toLowerCase().includes(q)) continue;
         rows.push({
@@ -432,7 +417,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
       }
     }
     return rows.sort((a, b) => b.viewCount - a.viewCount).slice(0, 60);
-  }, [catalog, searchText, langFilter, categoryFilter, monetizedFilter, hideDemo]);
+  }, [catalog, searchText, langFilter, categoryFilter, monetizedFilter]);
 
   const resetAllFilters = () => {
     setSearchText('');
@@ -446,7 +431,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     setMinVideosPerMonth(0);
     setMaxAgeDays(0);
     setMinOutlier(0);
-    setHideDemo(false);
   };
 
   const handleToggleFavoriteVideo = async (
@@ -466,20 +450,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     flash('Status de monetização atualizado e seções recalculadas.');
   };
 
-  const handleClearDemo = async () => {
-    localStorage.setItem('dp3_demo_dismissed', '1');
-    const updated = await window.darkplanner.clearDemoNicheCatalog();
-    setCatalog(updated);
-    flash('Canais de demonstração removidos.');
-  };
-
-  const handleRestoreDemo = async () => {
-    localStorage.removeItem('dp3_demo_dismissed');
-    const updated = await window.darkplanner.importNicheCatalog(buildDemoNicheCatalog());
-    setCatalog(updated);
-    flash('Catálogo de demonstração restaurado com exemplos em todas as 9 seções.');
-  };
-
   const handleDiscover = async (queryOverride?: string) => {
     const q = (queryOverride ?? searchText).trim();
     setDiscoverError(null);
@@ -495,8 +465,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
         });
         setCatalog(updated);
         setPill('all');
-        const realCount = updated.filter((c) => !c.isDemo).length;
-        flash(`Descoberta concluída: ${realCount} canal(is) real(is) no catálogo.`);
+        flash(`Descoberta concluída: ${updated.length} canal(is) no catálogo.`);
       } else {
         const batch = getAutoDiscoverBatch(langFilter, categoryFilter, discoverBatchIdx);
         let latest = catalog;
@@ -513,8 +482,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
         }
         setDiscoverBatchIdx((n) => n + 1);
         setPill('all');
-        const realCount = latest.filter((c) => !c.isDemo).length;
-        flash(`Varredura automática concluída (${batch.length} nichos): ${realCount} canal(is) real(is) descoberto(s).`);
+        flash(`Varredura automática concluída (${batch.length} nichos): ${latest.length} canal(is) no catálogo.`);
       }
     } catch (err) {
       setDiscoverError(err instanceof Error ? err.message : String(err));
@@ -663,11 +631,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                 >
                   <MaterialIcon name="attach_money" size={16} />
                 </button>
-                {ch.isDemo && (
-                  <span className="px-1.5 py-0.5 rounded bg-surface-800 text-[9px] font-mono text-zinc-400 shrink-0">
-                    DEMO
-                  </span>
-                )}
               </div>
               <div className="text-[11px] text-zinc-500 truncate">
                 {ch.category} · {ch.niche}
@@ -1178,16 +1141,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                 Monetizados: excluir já listados em outros menus
               </label>
 
-              <label className="inline-flex items-center gap-1.5 text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hideDemo}
-                  onChange={(e) => setHideDemo(e.target.checked)}
-                  className="rounded border-surface-600 bg-surface-900"
-                />
-                Ocultar catálogo demo
-              </label>
-
               <button
                 onClick={resetAllFilters}
                 className="ml-auto px-2.5 py-1 rounded-md border border-surface-700 text-zinc-300 hover:text-white hover:bg-surface-850"
@@ -1202,32 +1155,6 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
       {/* VIEW: CATÁLOGO DE CANAIS */}
       {isCatalogView && (
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
-          {hasDemoItems && (
-            <div className="px-4 py-2.5 rounded-xl bg-surface-900 border border-surface-700/80 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 text-zinc-300">
-                <MaterialIcon name="science" size={16} className="text-accent-400 shrink-0" />
-                <span>
-                  Catálogo inclui <strong>dados sintéticos de demonstração</strong> para validar todas as seções.
-                  Conecte sua YouTube Data API v3 (gratuita) para descobrir canais reais.
-                </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  onClick={onGoToSettings}
-                  className="px-2.5 py-1 rounded-lg bg-accent-500/15 hover:bg-accent-500/25 text-accent-300 border border-accent-500/30"
-                >
-                  Configurar API Key
-                </button>
-                <button
-                  onClick={handleClearDemo}
-                  className="px-2.5 py-1 rounded-lg bg-surface-850 hover:bg-surface-800 text-zinc-300 border border-surface-700"
-                >
-                  Limpar demo
-                </button>
-              </div>
-            </div>
-          )}
-
           {discoverError && (
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-4 text-xs text-amber-200">
               <span>{discoverError}</span>
@@ -1243,24 +1170,29 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
           {filteredCatalog.length === 0 ? (
             <div className="p-12 rounded-xl border border-dashed border-surface-700 text-center space-y-3">
               <MaterialIcon name="radar" size={38} className="text-zinc-600" />
-              <p className="text-sm font-medium text-zinc-200">Nenhum canal corresponde a estes filtros</p>
+              <p className="text-sm font-medium text-zinc-200">
+                {catalog.length === 0 ? 'Nenhum canal descoberto ainda' : 'Nenhum canal corresponde a estes filtros'}
+              </p>
               <p className="text-xs text-zinc-500 max-w-lg mx-auto">
-                Ajuste os filtros acima, pesquise um nicho com a YouTube Data API v3, importe um JSON ou restaure os
-                canais de demonstração.
+                {catalog.length === 0
+                  ? 'Clique em Descobrir Auto para varrer nichos dark reais via YouTube Data API v3 ou digite um nicho específico na busca.'
+                  : 'Ajuste os filtros acima ou faça uma nova descoberta via YouTube Data API v3.'}
               </p>
               <div className="flex items-center justify-center gap-2 pt-1">
                 <button
-                  onClick={resetAllFilters}
-                  className="px-3 py-1.5 rounded-lg bg-surface-900 border border-surface-700 text-xs text-zinc-200 hover:text-white"
+                  onClick={() => handleDiscover()}
+                  disabled={discovering}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent-500 hover:bg-accent-600 disabled:opacity-50 text-xs text-white font-medium"
                 >
-                  Limpar filtros
+                  <MaterialIcon name="travel_explore" size={15} />
+                  {discovering ? discoverProgress || 'Buscando...' : 'Descobrir canais reais'}
                 </button>
-                {!hasDemoItems && (
+                {catalog.length > 0 && (
                   <button
-                    onClick={handleRestoreDemo}
-                    className="px-3 py-1.5 rounded-lg bg-accent-500/20 border border-accent-500/40 text-xs text-accent-300 hover:bg-accent-500/30"
+                    onClick={resetAllFilters}
+                    className="px-3 py-2 rounded-lg bg-surface-900 border border-surface-700 text-xs text-zinc-200 hover:text-white"
                   >
-                    Restaurar catálogo demo
+                    Limpar filtros
                   </button>
                 )}
               </div>

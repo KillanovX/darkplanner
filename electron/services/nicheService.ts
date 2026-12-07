@@ -95,7 +95,6 @@ export interface NicheChannelCard {
   outlierRatio: number;
   monetized: boolean;
   facelessPct: number;
-  isDemo?: boolean;
   topVideos: NicheChannelTopVideo[];
   tags: NicheTag[];
   favorite: boolean;
@@ -194,7 +193,6 @@ function normalizeChannelRecord(ch: Partial<NicheChannelCard> & { channelId: str
     outlierRatio: bestVideoViews > 0 ? outlierRatio : Number(ch.outlierRatio || 0),
     monetized,
     facelessPct: typeof ch.facelessPct === 'number' ? ch.facelessPct : 75,
-    isDemo: ch.isDemo,
     topVideos,
     tags,
     favorite: Boolean(ch.favorite),
@@ -302,7 +300,9 @@ export class NicheService {
       return {
         trackedRss: data.trackedRss || [],
         savedIdeas: data.savedIdeas || [],
-        catalog: (data.catalog || []).filter((c) => Boolean(c?.channelId)).map(normalizeChannelRecord),
+        catalog: (data.catalog || [])
+          .filter((c) => Boolean(c?.channelId) && !c.channelId.startsWith('UC_DEMO_'))
+          .map(normalizeChannelRecord),
         favoriteVideos: data.favoriteVideos || [],
       };
     } catch {
@@ -532,13 +532,6 @@ export class NicheService {
     return data.catalog;
   }
 
-  clearDemoCatalog(): NicheChannelCard[] {
-    const data = this.readStorage();
-    data.catalog = data.catalog.filter((c) => !c.isDemo);
-    this.writeStorage(data);
-    return data.catalog;
-  }
-
   listFavoriteVideos(): FavoriteVideoRecord[] {
     return this.readStorage().favoriteVideos;
   }
@@ -662,7 +655,6 @@ export class NicheService {
         outlierRatio,
         monetized,
         facelessPct: prev?.facelessPct ?? 75,
-        isDemo: false,
         topVideos: mergedTop,
         tags,
         favorite: prev?.favorite || false,

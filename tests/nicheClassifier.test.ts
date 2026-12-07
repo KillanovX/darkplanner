@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { classifyChannelTags, matchesMonetizedMenu } from '../src/lib/nicheClassifier';
-import { buildDemoNicheCatalog } from '../src/lib/nicheSeed';
 
 describe('nicheClassifier regras exatas e exclusão de monetizados', () => {
   it('classifica Explodindo Agora (<15d e >100k) e NÃO coloca em Monetizados', () => {
@@ -74,21 +73,15 @@ describe('nicheClassifier regras exatas e exclusão de monetizados', () => {
     expect(m612.tags).toContain('monetizado_6_12m');
   });
 
-  it('seed sintético cobre todas as 9 seções do Niche Finder', () => {
-    const seed = buildDemoNicheCatalog();
-    const allTags = new Set(seed.flatMap((c) => c.tags));
-    for (const req of [
-      'explodindo',
-      'subindo',
-      'alta_tracao',
-      'potencial',
-      'tracao',
-      'monetizado_3_6m',
-      'monetizado_6_12m',
-      'outlier',
-      'novo',
-    ] as const) {
-      expect(allTags.has(req)).toBe(true);
-    }
+  it('classifica Alta Tração, Potencial Forte e Tração Recente corretamente', () => {
+    expect(
+      classifyChannelTags({ daysActive: 30, totalViews: 800_000, videoCount: 20, bestVideoViews: 100_000, monetized: true }).tags
+    ).toContain('alta_tracao');
+    expect(
+      classifyChannelTags({ daysActive: 40, totalViews: 250_000, videoCount: 15, bestVideoViews: 50_000, monetized: false }).tags
+    ).toContain('potencial');
+    expect(
+      classifyChannelTags({ daysActive: 75, totalViews: 350_000, videoCount: 25, bestVideoViews: 40_000, monetized: true }).tags
+    ).toContain('tracao');
   });
 });

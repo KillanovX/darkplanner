@@ -213,7 +213,6 @@ app.whenReady().then(() => {
   ipcMain.handle('niche:catalog-favorite', (_e, channelId: string) => nicheService.toggleFavoriteChannel(channelId));
   ipcMain.handle('niche:catalog-monetized', (_e, channelId: string) => nicheService.toggleMonetizedChannel(channelId));
   ipcMain.handle('niche:catalog-remove', (_e, channelId: string) => nicheService.removeCatalogChannel(channelId));
-  ipcMain.handle('niche:catalog-clear-demo', () => nicheService.clearDemoCatalog());
   ipcMain.handle('niche:catalog-import', (_e, channels: NicheChannelCard[]) => nicheService.importCatalog(channels));
   ipcMain.handle('niche:fav-videos-list', () => nicheService.listFavoriteVideos());
   ipcMain.handle('niche:fav-videos-toggle', (_e, video: Omit<FavoriteVideoRecord, 'savedAt'>) =>
