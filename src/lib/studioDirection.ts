@@ -3,6 +3,12 @@ import { KenBurnsMode, StudioClip, StudioLook, StudioPlanStepId, StudioProjectCo
 export const DEFAULT_STUDIO_CONFIG: StudioProjectConfig = {
   look: 'neutro',
   intensity: 50,
+  accentColor: '#0EA5E9',
+  karaokeCaptions: true,
+  watermarkText: '',
+  watermarkOpacity: 0.55,
+  exportResolution: '1080p',
+  exportCpuProfile: 'equilibrado',
   mutedTracks: [],
   planSteps: {
     narracao: false,
@@ -131,4 +137,46 @@ export function duplicateClip(clips: StudioClip[], clipId: string): StudioClip[]
     startSec: Number((target.startSec + target.durationSec).toFixed(2)),
   };
   return [...clips, copy];
+}
+
+/**
+ * Unir lacunas: fecha gaps entre clipes na faixa de vídeo mantendo ordem cronológica.
+ */
+export function closeTimelineGaps(clips: StudioClip[], track: StudioClip['track'] = 'video'): StudioClip[] {
+  const onTrack = clips.filter((c) => c.track === track).sort((a, b) => a.startSec - b.startSec);
+  const others = clips.filter((c) => c.track !== track);
+  let cursor = 0;
+  const packed = onTrack.map((c) => {
+    const next = { ...c, startSec: Number(cursor.toFixed(2)) };
+    cursor += c.durationSec;
+    return next;
+  });
+  return [...others, ...packed];
+}
+
+/**
+ * Preencher música até o fim do vídeo: repete a trilha selecionada até cobrir a duração total.
+ */
+export function fillMusicToDuration(clips: StudioClip[], totalDurationSec: number): StudioClip[] {
+  const musicClips = clips.filter((c) => c.track === 'music' && c.sourcePath).sort((a, b) => a.startSec - b.startSec);
+  if (musicClips.length === 0 || totalDurationSec <= 0) return clips;
+  const base = musicClips[0];
+  const others = clips.filter((c) => c.track !== 'music');
+  const filled: StudioClip[] = [];
+  let cursor = 0;
+  let idx = 0;
+  while (cursor < totalDurationSec - 0.1 && idx < 40) {
+    const remaining = totalDurationSec - cursor;
+    const dur = Number(Math.min(base.durationSec, remaining).toFixed(2));
+    filled.push({
+      ...base,
+      id: idx === 0 ? base.id : `${base.id}-loop-${idx}`,
+      name: idx === 0 ? base.name : `${base.name} (loop ${idx})`,
+      startSec: Number(cursor.toFixed(2)),
+      durationSec: dur,
+    });
+    cursor += dur;
+    idx += 1;
+  }
+  return [...others, ...filled];
 }

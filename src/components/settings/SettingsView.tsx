@@ -86,10 +86,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsChanged })
         </div>
 
         <div className="p-4 rounded-xl bg-surface-900 border border-surface-700/70 space-y-3">
-          <div className="text-sm font-medium text-white">Niche Finder (YouTube Data API v3 — BYOK)</div>
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium text-white">Niche Finder (YouTube Data API v3 — BYOK)</div>
+            <button
+              type="button"
+              onClick={() => window.darkplanner.openExternal('https://console.cloud.google.com/apis/library/youtube.googleapis.com')}
+              className="text-[11px] text-accent-400 hover:underline"
+            >
+              Abrir Google Cloud Console
+            </button>
+          </div>
           <p className="text-zinc-400">
-            Opcional: crie uma chave gratuita no Google Cloud Console (10.000 unidades/dia) para pesquisar outliers ao
-            vivo. O Monitor RSS funciona mesmo sem chave.
+            Passo rápido: crie um projeto no Google Cloud → ative <strong>YouTube Data API v3</strong> → Credenciais →
+            Criar Chave de API (gratuita: 10.000 unidades/dia). O Monitor RSS funciona mesmo sem chave.
           </p>
           <div className="grid grid-cols-3 gap-3">
             <label className="col-span-2 space-y-1">

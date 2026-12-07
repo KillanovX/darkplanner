@@ -25,6 +25,12 @@ export interface LogEntry {
   message: string;
 }
 
+export interface ChannelShortcut {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface ChannelEditStyle {
   aspectRatio: AspectRatio;
   fps: 24 | 30 | 60;
@@ -33,6 +39,7 @@ export interface ChannelEditStyle {
   highlightPreset: string;
   fontFamily: string;
   accentColor: string;
+  officialVoice?: string;
   notes: string;
 }
 
@@ -59,6 +66,7 @@ export interface ChannelRecord {
   language: string;
   folderPath: string;
   editStyle: ChannelEditStyle;
+  shortcuts?: ChannelShortcut[];
   videos: ChannelVideo[];
   createdAt: string;
   updatedAt: string;
@@ -132,7 +140,16 @@ export interface NicheChannelTopVideo {
   url: string;
 }
 
-export type NicheTag = 'outlier' | 'novo' | 'tracao' | 'potencial' | 'idade_3_6m' | 'idade_6_12m';
+export type NicheTag =
+  | 'explodindo'
+  | 'subindo'
+  | 'alta_tracao'
+  | 'potencial'
+  | 'tracao'
+  | 'idade_3_6m'
+  | 'idade_6_12m'
+  | 'outlier'
+  | 'novo';
 
 export interface NicheChannelCard {
   channelId: string;
@@ -195,6 +212,12 @@ export type StudioPlanStepId = 'narracao' | 'sincronia' | 'direcao' | 'destaques
 export interface StudioProjectConfig {
   look: StudioLook;
   intensity: number;
+  accentColor?: string;
+  karaokeCaptions?: boolean;
+  watermarkText?: string;
+  watermarkOpacity?: number;
+  exportResolution?: '720p' | '1080p';
+  exportCpuProfile?: 'leve' | 'equilibrado' | 'maximo';
   mutedTracks: TrackKind[];
   planSteps: Record<StudioPlanStepId, boolean>;
 }
@@ -315,6 +338,10 @@ export interface DarkPlannerAPI {
     patch: Partial<Pick<ChannelVideo, 'title' | 'stage' | 'notes' | 'studioProjectId' | 'scriptPath' | 'narrationPath' | 'exportPath'>>
   ) => Promise<ChannelRecord>;
   updateChannelEditStyle: (channelId: string, patch: Partial<ChannelEditStyle>) => Promise<ChannelRecord>;
+  addChannelShortcut: (channelId: string, name: string, url: string) => Promise<ChannelRecord>;
+  removeChannelShortcut: (channelId: string, shortcutId: string) => Promise<ChannelRecord>;
+  readVideoScript: (channelId: string, videoId: string) => Promise<string>;
+  saveVideoScript: (channelId: string, videoId: string, content: string) => Promise<void>;
 
   // Niche Finder
   searchYouTubeOutliers: (params: NicheSearchParams) => Promise<OutlierVideoResult[]>;

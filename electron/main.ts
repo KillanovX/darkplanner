@@ -170,6 +170,18 @@ app.whenReady().then(() => {
   ipcMain.handle('channels:update-style', (_e, channelId: string, patch: Partial<ChannelEditStyle>) =>
     channelStore.updateEditStyle(channelId, patch)
   );
+  ipcMain.handle('channels:shortcut-add', (_e, channelId: string, name: string, url: string) =>
+    channelStore.addShortcut(channelId, name, url)
+  );
+  ipcMain.handle('channels:shortcut-remove', (_e, channelId: string, shortcutId: string) =>
+    channelStore.removeShortcut(channelId, shortcutId)
+  );
+  ipcMain.handle('channels:script-read', (_e, channelId: string, videoId: string) =>
+    channelStore.readVideoScript(channelId, videoId)
+  );
+  ipcMain.handle('channels:script-save', (_e, channelId: string, videoId: string, content: string) =>
+    channelStore.saveVideoScript(channelId, videoId, content)
+  );
 
   // ─── Niche Finder ──────────────────────────────────────────────────────────
   ipcMain.handle('niche:search', (_e, params: NicheSearchParams) => {

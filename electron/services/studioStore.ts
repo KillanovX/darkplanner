@@ -13,6 +13,12 @@ export type StudioPlanStepId = 'narracao' | 'sincronia' | 'direcao' | 'destaques
 export interface StudioProjectConfig {
   look: StudioLook;
   intensity: number; // 0..100 (20 calmo, 50 equilibrado, 75 dinâmico, 95 intenso)
+  accentColor?: string;
+  karaokeCaptions?: boolean;
+  watermarkText?: string;
+  watermarkOpacity?: number;
+  exportResolution?: '720p' | '1080p';
+  exportCpuProfile?: 'leve' | 'equilibrado' | 'maximo';
   mutedTracks: TrackKind[];
   planSteps: Record<StudioPlanStepId, boolean>;
 }

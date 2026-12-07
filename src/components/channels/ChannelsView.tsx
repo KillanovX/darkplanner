@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { ChannelRecord, ChannelVideo, VideoStage } from '../../types';
 import { MaterialIcon } from '../MaterialIcon';
+import { ScriptEditorDrawer } from './ScriptEditorDrawer';
 
 interface ChannelsViewProps {
   onOpenInStudio: (channel: ChannelRecord, video: ChannelVideo) => void;
+  onSendScriptToTts?: (title: string, script: string) => void;
   initialSelectedId?: string | null;
   openCreateToken?: number;
   onChannelsChanged?: () => void;
@@ -20,15 +22,21 @@ const STAGES: { id: VideoStage; label: string; color: string }[] = [
 
 export const ChannelsView: React.FC<ChannelsViewProps> = ({
   onOpenInStudio,
+  onSendScriptToTts,
   initialSelectedId,
   openCreateToken,
   onChannelsChanged,
 }) => {
   const [channels, setChannels] = useState<ChannelRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId || null);
+  const [viewMode, setViewMode] = useState<'list' | 'kanban'>('kanban');
+  const [editingScriptVideo, setEditingScriptVideo] = useState<ChannelVideo | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showBatch, setShowBatch] = useState(false);
   const [showStyle, setShowStyle] = useState(false);
+  const [showShortcutModal, setShowShortcutModal] = useState(false);
+  const [shortcutName, setShortcutName] = useState('');
+  const [shortcutUrl, setShortcutUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   // Create channel form
@@ -198,6 +206,27 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                <div className="flex bg-surface-900 border border-surface-700 rounded-md p-0.5 text-xs">
+                  <button
+                    onClick={() => setViewMode('kanban')}
+                    className={`px-2 py-1 rounded ${viewMode === 'kanban' ? 'bg-surface-700 text-white' : 'text-zinc-400'}`}
+                  >
+                    Kanban
+                  </button>
+                  <button
+                    onClick={() => setViewMode('list')}
+                    className={`px-2 py-1 rounded ${viewMode === 'list' ? 'bg-surface-700 text-white' : 'text-zinc-400'}`}
+                  >
+                    Lista
+                  </button>
+                </div>
+                <button
+                  onClick={() => setShowShortcutModal(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-surface-800 hover:bg-surface-700 text-xs text-zinc-200 border border-surface-700"
+                >
+                  <MaterialIcon name="link" size={15} />
+                  Atalho
+                </button>
                 <button
                   onClick={() => window.darkplanner.openPath(selected.folderPath)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface-800 hover:bg-surface-700 text-xs text-zinc-200 border border-surface-700"
@@ -229,8 +258,46 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
               </div>
             </header>
 
+            {/* Barra de Atalhos Personalizados do Canal */}
+            {(selected.shortcuts || []).length > 0 && (
+              <div className="px-6 py-2 bg-surface-900/60 border-b border-surface-700/60 flex items-center gap-2 flex-wrap text-xs">
+                <span className="text-zinc-500 text-[11px]">Atalhos:</span>
+                {(selected.shortcuts || []).map((sc) => (
+                  <div
+                    key={sc.id}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-850 border border-surface-700 text-zinc-200"
+                  >
+                    <button
+                      onClick={() => window.darkplanner.openExternal(sc.url)}
+                      className="hover:text-accent-400"
+                    >
+                      {sc.name}
+                    </button>
+                    <button
+                      onClick={async () => {
+                        const updated = await window.darkplanner.removeChannelShortcut(selected.id, sc.id);
+                        setChannels((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+                      }}
+                      className="text-zinc-500 hover:text-rose-400"
+                    >
+                      <MaterialIcon name="close" size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {showStyle && (
-              <div className="px-6 py-4 bg-surface-900 border-b border-surface-700/70 grid grid-cols-4 gap-3 text-xs">
+              <div className="px-6 py-4 bg-surface-900 border-b border-surface-700/70 grid grid-cols-5 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="text-zinc-400">Narrador Oficial</span>
+                  <input
+                    value={selected.editStyle.officialVoice || ''}
+                    onChange={(e) => handleStyleSave({ officialVoice: e.target.value })}
+                    placeholder="Ex.: onyx / Maria"
+                    className="w-full bg-surface-850 border border-surface-700 rounded px-2 py-1.5 text-zinc-100"
+                  />
+                </label>
                 <label className="space-y-1">
                   <span className="text-zinc-400">Proporção</span>
                   <select
@@ -294,6 +361,61 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                     <code className="text-zinc-300">NN-slug/</code> e <code className="text-zinc-300">roteiro.md</code>.
                   </p>
                 </div>
+              ) : viewMode === 'kanban' ? (
+                <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 h-full items-start">
+                  {STAGES.map((stage) => {
+                    const colVideos = selected.videos.filter((v) => v.stage === stage.id);
+                    return (
+                      <div
+                        key={stage.id}
+                        className="rounded-xl bg-surface-900/70 border border-surface-700/70 p-2.5 flex flex-col gap-2 min-h-[240px]"
+                      >
+                        <div className="flex items-center justify-between px-1 pb-1 border-b border-surface-700/60">
+                          <span className={`text-[11px] px-2 py-0.5 rounded font-medium ${stage.color}`}>
+                            {stage.label}
+                          </span>
+                          <span className="text-[11px] font-mono text-zinc-500">{colVideos.length}</span>
+                        </div>
+                        <div className="space-y-2">
+                          {colVideos.map((video) => (
+                            <div
+                              key={video.id}
+                              className="p-2.5 rounded-lg bg-surface-850 border border-surface-700/70 hover:border-accent-500/40 space-y-2"
+                            >
+                              <div className="text-[10px] font-mono text-zinc-500">{video.slug}</div>
+                              <div className="text-xs font-medium text-white line-clamp-2">{video.title}</div>
+                              <select
+                                value={video.stage}
+                                onChange={(e) => handleStageChange(video, e.target.value as VideoStage)}
+                                className="w-full bg-surface-900 border border-surface-700 rounded px-1.5 py-1 text-[11px] text-zinc-300"
+                              >
+                                {STAGES.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={() => setEditingScriptVideo(video)}
+                                  className="flex-1 py-1 rounded bg-surface-800 hover:bg-surface-700 text-[11px] text-zinc-200"
+                                >
+                                  Roteiro
+                                </button>
+                                <button
+                                  onClick={() => onOpenInStudio(selected, video)}
+                                  className="flex-1 py-1 rounded bg-accent-500/15 hover:bg-accent-500/25 text-[11px] text-accent-300 font-medium"
+                                >
+                                  Studio
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               ) : (
                 <div className="space-y-2">
                   {selected.videos.map((video) => {
@@ -325,6 +447,14 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                               </option>
                             ))}
                           </select>
+
+                          <button
+                            onClick={() => setEditingScriptVideo(video)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-surface-850 hover:bg-surface-800 border border-surface-700 text-xs text-zinc-200"
+                          >
+                            <MaterialIcon name="description" size={15} />
+                            Roteiro
+                          </button>
 
                           <button
                             onClick={() => window.darkplanner.openPath(video.folderPath)}
@@ -476,6 +606,57 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
             </div>
           </form>
         </div>
+      )}
+      {/* Modal: Adicionar Atalho Personalizado */}
+      {showShortcutModal && selected && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!shortcutName.trim() || !shortcutUrl.trim()) return;
+              const updated = await window.darkplanner.addChannelShortcut(selected.id, shortcutName, shortcutUrl);
+              setChannels((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+              setShortcutName('');
+              setShortcutUrl('');
+              setShowShortcutModal(false);
+            }}
+            className="w-full max-w-sm bg-surface-900 border border-surface-700 rounded-xl p-5 space-y-3 text-xs"
+          >
+            <h3 className="text-sm font-semibold text-white">Novo Atalho — {selected.name}</h3>
+            <input
+              required
+              value={shortcutName}
+              onChange={(e) => setShortcutName(e.target.value)}
+              placeholder="Nome (ex.: Claude Agente, Pasta Thumbs)"
+              className="w-full bg-surface-850 border border-surface-700 rounded-md px-3 py-2 text-zinc-100"
+            />
+            <input
+              required
+              value={shortcutUrl}
+              onChange={(e) => setShortcutUrl(e.target.value)}
+              placeholder="https://..."
+              className="w-full bg-surface-850 border border-surface-700 rounded-md px-3 py-2 text-zinc-100"
+            />
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setShowShortcutModal(false)} className="px-3 py-1.5 text-zinc-400">
+                Cancelar
+              </button>
+              <button type="submit" className="px-4 py-1.5 rounded-md bg-accent-500 text-white font-medium">
+                Salvar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Drawer: Editor de Roteiro */}
+      {editingScriptVideo && selected && (
+        <ScriptEditorDrawer
+          channel={selected}
+          video={editingScriptVideo}
+          onClose={() => setEditingScriptVideo(null)}
+          onSendToTts={onSendScriptToTts}
+        />
       )}
     </div>
   );

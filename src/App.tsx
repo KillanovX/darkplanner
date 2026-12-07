@@ -8,6 +8,7 @@ import { StudioView } from './components/studio/StudioView';
 import { SrtSyncView } from './components/srt/SrtSyncView';
 import { TtsView } from './components/tts/TtsView';
 import { SkillsLibraryView } from './components/skills/SkillsLibraryView';
+import { PromptsAssetsView } from './components/assets/PromptsAssetsView';
 import { ExportQueueView } from './components/export/ExportQueueView';
 import { LogsView } from './components/logs/LogsView';
 import { SettingsView } from './components/settings/SettingsView';
@@ -19,6 +20,7 @@ export const App: React.FC = () => {
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [createChannelToken, setCreateChannelToken] = useState(0);
   const [activeStudioProjectId, setActiveStudioProjectId] = useState<string | null>(null);
+  const [ttsDraft, setTtsDraft] = useState<{ title: string; script: string } | null>(null);
   const [exportJobs, setExportJobs] = useState<ExportJob[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [ffmpegAvailable, setFfmpegAvailable] = useState(false);
@@ -111,6 +113,10 @@ export const App: React.FC = () => {
           {section === 'channels' && (
             <ChannelsView
               onOpenInStudio={handleOpenInStudio}
+              onSendScriptToTts={(title, script) => {
+                setTtsDraft({ title, script });
+                setSection('tts');
+              }}
               initialSelectedId={selectedChannelId}
               openCreateToken={createChannelToken}
               onChannelsChanged={async () => setChannels(await window.darkplanner.listChannels())}
@@ -123,10 +129,13 @@ export const App: React.FC = () => {
                 setActiveStudioProjectId(projectId);
                 setSection('studio');
               }}
+              onExportStarted={() => setSection('exports')}
             />
           )}
           {section === 'tts' && (
             <TtsView
+              initialTitle={ttsDraft?.title}
+              initialScript={ttsDraft?.script}
               onOpenInStudio={(projectId) => {
                 setActiveStudioProjectId(projectId);
                 setSection('studio');
@@ -134,6 +143,7 @@ export const App: React.FC = () => {
             />
           )}
           {section === 'skills' && <SkillsLibraryView />}
+          {section === 'assets' && <PromptsAssetsView />}
           {section === 'studio' && (
             <StudioView
               initialProjectId={activeStudioProjectId}

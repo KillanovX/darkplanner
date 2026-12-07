@@ -7,6 +7,7 @@ import {
   TrackedRssChannel,
 } from '../../types';
 import { MaterialIcon } from '../MaterialIcon';
+import { NicheFoldingMap } from './NicheFoldingMap';
 
 interface NicheFinderViewProps {
   onGoToSettings: () => void;
@@ -14,6 +15,9 @@ interface NicheFinderViewProps {
 
 type FilterPill =
   | 'all'
+  | 'explodindo'
+  | 'subindo'
+  | 'alta_tracao'
   | 'potencial'
   | 'tracao'
   | 'idade_3_6m'
@@ -28,10 +32,13 @@ type FilterPill =
 
 const PILL_DESCRIPTIONS: Partial<Record<FilterPill, string>> = {
   all: 'Todos os canais descobertos e salvos no seu catálogo local.',
-  potencial: 'Canais com até 150K inscritos, ritmo ativo (≥ 2 vid/mês) e ≥ 50K views/mês.',
-  tracao: 'Canais com forte velocidade de crescimento (≥ 100K views/mês).',
-  idade_3_6m: 'Canais jovens entre 3 e 6 meses de atividade validando nichos recentes.',
-  idade_6_12m: 'Canais entre 6 e 12 meses de operação com tração consistente.',
+  explodindo: 'Menos de 15 dias postando e mais de 100 mil views totais.',
+  subindo: 'Menos de 15 dias postando e entre 50 mil e 100 mil views totais.',
+  alta_tracao: 'Entre 15 e 60 dias postando e mais de 500 mil views totais.',
+  potencial: 'Entre 15 e 60 dias postando e entre 100 mil e 500 mil views totais.',
+  tracao: 'Entre 60 e 90 dias postando e mais de 200 mil views totais.',
+  idade_3_6m: 'Canais entre 3 e 6 meses de operação.',
+  idade_6_12m: 'Canais entre 6 e 12 meses de operação.',
   outlier: 'O melhor vídeo fez pelo menos 5x a média de views do canal (mínimo de 8 vídeos e um hit de 50 mil views).',
   novo: 'Canais criados nos últimos 12 meses.',
   favorites: 'Seus canais favoritados para referência rápida.',
@@ -136,6 +143,9 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
   const counts = useMemo(
     () => ({
       all: catalog.length,
+      explodindo: catalog.filter((c) => c.tags.includes('explodindo')).length,
+      subindo: catalog.filter((c) => c.tags.includes('subindo')).length,
+      alta_tracao: catalog.filter((c) => c.tags.includes('alta_tracao')).length,
       potencial: catalog.filter((c) => c.tags.includes('potencial')).length,
       tracao: catalog.filter((c) => c.tags.includes('tracao')).length,
       idade_3_6m: catalog.filter((c) => c.tags.includes('idade_3_6m')).length,
@@ -151,6 +161,9 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     const q = searchText.trim().toLowerCase();
     return catalog
       .filter((c) => {
+        if (pill === 'explodindo' && !c.tags.includes('explodindo')) return false;
+        if (pill === 'subindo' && !c.tags.includes('subindo')) return false;
+        if (pill === 'alta_tracao' && !c.tags.includes('alta_tracao')) return false;
         if (pill === 'potencial' && !c.tags.includes('potencial')) return false;
         if (pill === 'tracao' && !c.tags.includes('tracao')) return false;
         if (pill === 'idade_3_6m' && !c.tags.includes('idade_3_6m')) return false;
@@ -311,6 +324,9 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
 
   const isCatalogView =
     pill === 'all' ||
+    pill === 'explodindo' ||
+    pill === 'subindo' ||
+    pill === 'alta_tracao' ||
     pill === 'potencial' ||
     pill === 'tracao' ||
     pill === 'idade_3_6m' ||
@@ -365,8 +381,11 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
             {(
               [
                 ['all', 'Todos', 'apps', counts.all],
+                ['explodindo', 'Explodindo', 'local_fire_department', counts.explodindo],
+                ['subindo', 'Subindo Rápido', 'trending_up', counts.subindo],
+                ['alta_tracao', 'Alta Tração', 'speed', counts.alta_tracao],
                 ['potencial', 'Potencial Forte', 'rocket_launch', counts.potencial],
-                ['tracao', 'Tração Recente', 'trending_up', counts.tracao],
+                ['tracao', 'Tração Recente', 'show_chart', counts.tracao],
                 ['idade_3_6m', '3–6m', 'schedule', counts.idade_3_6m],
                 ['idade_6_12m', '6–12m', 'workspace_premium', counts.idade_6_12m],
                 ['outlier', 'Outliers', 'bolt', counts.outlier],
@@ -379,6 +398,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
             ).map(([id, label, icon, count]) => {
               const active = pill === id;
               const isOutlier = id === 'outlier';
+              const isExploding = id === 'explodindo';
               return (
                 <button
                   key={id}
@@ -387,6 +407,8 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                     active
                       ? isOutlier
                         ? 'bg-pink-500/15 border-pink-500/50 text-pink-300 font-medium'
+                        : isExploding
+                        ? 'bg-rose-500/15 border-rose-500/50 text-rose-300 font-medium'
                         : 'bg-accent-500/15 border-accent-500/40 text-white font-medium'
                       : 'bg-surface-900/60 border-surface-700/60 text-zinc-400 hover:text-zinc-200 hover:bg-surface-850'
                   }`}
@@ -713,60 +735,15 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
         </div>
       )}
 
-      {/* VIEW: DOBRA DE NICHO */}
+      {/* VIEW: DOBRA DE NICHO (MAPA MENTAL INTERATIVO) */}
       {pill === 'dobra' && (
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
-          <div className="p-4 rounded-xl bg-surface-900 border border-surface-700/80 flex items-center gap-3">
-            <input
-              value={baseNiche}
-              onChange={(e) => setBaseNiche(e.target.value)}
-              placeholder="Digite um nicho amplo (ex.: História, Finanças, Psicologia, Espaço)..."
-              className="flex-1 bg-surface-850 border border-surface-700 rounded-lg px-3 py-2 text-sm text-white"
-            />
-            <span className="text-xs text-zinc-500">Gera combinações de micro-nichos automaticamente</span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {DOBRA_ANGLES.map((angle, idx) => {
-              const format = DOBRA_FORMATS[idx % DOBRA_FORMATS.length];
-              const combo = `${baseNiche.trim() || 'Nicho'} — ${angle}`;
-              return (
-                <div key={angle} className="p-4 rounded-xl bg-surface-900 border border-surface-700/70 space-y-3">
-                  <div className="text-[11px] font-mono text-accent-400">{format}</div>
-                  <div className="text-sm font-semibold text-white">{combo}</div>
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      onClick={() => {
-                        setSearchText(combo);
-                        setPill('all');
-                        handleDiscover(combo);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-accent-500/15 hover:bg-accent-500/25 text-xs text-accent-300 font-medium"
-                    >
-                      Pesquisar Outliers
-                    </button>
-                    <button
-                      onClick={async () => {
-                        setIdeas(
-                          await window.darkplanner.saveNicheIdea({
-                            niche: baseNiche.trim() || 'Geral',
-                            subniche: angle,
-                            titleIdea: combo,
-                            notes: `Formato sugerido: ${format}`,
-                          })
-                        );
-                        flash('Subnicho salvo no Banco de Ideias.');
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-xs text-zinc-300"
-                    >
-                      Salvar Ideia
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <NicheFoldingMap
+          onSendTitle={handleSendToChannel}
+          onSaveIdea={async (idea) => {
+            setIdeas(await window.darkplanner.saveNicheIdea(idea));
+            flash('Dobra salva no Banco de Ideias.');
+          }}
+        />
       )}
 
       {/* VIEW: MONITOR RSS */}

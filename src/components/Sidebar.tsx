@@ -9,6 +9,7 @@ export type NavSection =
   | 'srt'
   | 'tts'
   | 'skills'
+  | 'assets'
   | 'niche'
   | 'exports'
   | 'logs'
@@ -123,6 +124,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="space-y-1">
             <div className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Biblioteca</div>
             {navBtn('skills', 'Biblioteca de Skills', 'auto_awesome')}
+            {navBtn('assets', 'Personagens & Prompts', 'groups')}
           </div>
 
           {/* TENDÊNCIAS */}

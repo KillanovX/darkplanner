@@ -68,7 +68,16 @@ export interface NicheChannelTopVideo {
   url: string;
 }
 
-export type NicheTag = 'outlier' | 'novo' | 'tracao' | 'potencial' | 'idade_3_6m' | 'idade_6_12m';
+export type NicheTag =
+  | 'explodindo'
+  | 'subindo'
+  | 'alta_tracao'
+  | 'potencial'
+  | 'tracao'
+  | 'idade_3_6m'
+  | 'idade_6_12m'
+  | 'outlier'
+  | 'novo';
 
 export interface NicheChannelCard {
   channelId: string;
@@ -480,21 +489,25 @@ export class NicheService {
       const totalViews = Number(ch.statistics?.viewCount || 0);
       const videoCount = Math.max(1, Number(ch.statistics?.videoCount || chVideos.length || 1));
       const publishedAt = ch.snippet?.publishedAt || nowIso;
-      const monthsActive = Math.max(1, (nowMs - (Date.parse(publishedAt) || nowMs)) / (30.4375 * 86_400_000));
+      const daysActive = Math.max(1, (nowMs - (Date.parse(publishedAt) || nowMs)) / 86_400_000);
+      const monthsActive = Math.max(1, daysActive / 30.4375);
       const videosPerMonth = Number((videoCount / monthsActive).toFixed(2));
       const viewsPerMonth = Math.round(totalViews / monthsActive);
       const avgViewsPerVideo = Math.max(1, totalViews / videoCount);
       const bestVideoViews = chVideos[0]?.viewCount || 0;
       const outlierRatio = Number((bestVideoViews / avgViewsPerVideo).toFixed(2));
 
+      // Fórmulas exatas mapeadas do vídeo #09 (IXkUIPsv1UA)
       const tags: NicheTag[] = [];
-      // Regra exata do Niche Finder: melhor vídeo >= 5x média do canal, >= 8 vídeos e hit >= 50k views
+      if (daysActive < 15 && totalViews > 100_000) tags.push('explodindo');
+      if (daysActive < 15 && totalViews >= 50_000 && totalViews <= 100_000) tags.push('subindo');
+      if (daysActive >= 15 && daysActive <= 60 && totalViews > 500_000) tags.push('alta_tracao');
+      if (daysActive >= 15 && daysActive <= 60 && totalViews >= 100_000 && totalViews <= 500_000) tags.push('potencial');
+      if (daysActive > 60 && daysActive <= 90 && totalViews > 200_000) tags.push('tracao');
+      if (daysActive >= 90 && daysActive <= 180) tags.push('idade_3_6m');
+      if (daysActive > 180 && daysActive <= 365) tags.push('idade_6_12m');
       if (outlierRatio >= 5 && videoCount >= 8 && bestVideoViews >= 50_000) tags.push('outlier');
-      if (monthsActive <= 12) tags.push('novo');
-      if (monthsActive >= 3 && monthsActive <= 6) tags.push('idade_3_6m');
-      if (monthsActive > 6 && monthsActive <= 12) tags.push('idade_6_12m');
-      if (viewsPerMonth >= 100_000) tags.push('tracao');
-      if (viewsPerMonth >= 50_000 && subscriberCount <= 150_000 && videosPerMonth >= 2) tags.push('potencial');
+      if (daysActive <= 365) tags.push('novo');
 
       const prev = existingMap.get(ch.id);
       const mergedTop = [...chVideos.map((v) => ({

@@ -20,6 +20,14 @@ const api = {
     ipcRenderer.invoke('channels:update-video', channelId, videoId, patch),
   updateChannelEditStyle: (channelId: string, patch: unknown) =>
     ipcRenderer.invoke('channels:update-style', channelId, patch),
+  addChannelShortcut: (channelId: string, name: string, url: string) =>
+    ipcRenderer.invoke('channels:shortcut-add', channelId, name, url),
+  removeChannelShortcut: (channelId: string, shortcutId: string) =>
+    ipcRenderer.invoke('channels:shortcut-remove', channelId, shortcutId),
+  readVideoScript: (channelId: string, videoId: string) =>
+    ipcRenderer.invoke('channels:script-read', channelId, videoId),
+  saveVideoScript: (channelId: string, videoId: string, content: string) =>
+    ipcRenderer.invoke('channels:script-save', channelId, videoId, content),
 
   // Niche Finder
   searchYouTubeOutliers: (params: unknown) => ipcRenderer.invoke('niche:search', params),

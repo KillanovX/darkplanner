@@ -141,6 +141,26 @@ export function installWebFallbackIfNeeded(): void {
       writeJson(KEYS.channels, list);
       return ch;
     },
+    addChannelShortcut: async (channelId, name, url) => {
+      const list = readJson<ChannelRecord[]>(KEYS.channels, []);
+      const ch = list.find((c) => c.id === channelId);
+      if (!ch) throw new Error('Canal não encontrado');
+      ch.shortcuts = [...(ch.shortcuts || []), { id: crypto.randomUUID(), name, url }];
+      writeJson(KEYS.channels, list);
+      return ch;
+    },
+    removeChannelShortcut: async (channelId, shortcutId) => {
+      const list = readJson<ChannelRecord[]>(KEYS.channels, []);
+      const ch = list.find((c) => c.id === channelId);
+      if (!ch) throw new Error('Canal não encontrado');
+      ch.shortcuts = (ch.shortcuts || []).filter((s) => s.id !== shortcutId);
+      writeJson(KEYS.channels, list);
+      return ch;
+    },
+    readVideoScript: async (_channelId, videoId) => localStorage.getItem(`dp3_script_${videoId}`) || '',
+    saveVideoScript: async (_channelId, videoId, content) => {
+      localStorage.setItem(`dp3_script_${videoId}`, content);
+    },
 
     searchYouTubeOutliers: async () => {
       throw new Error('Busca YouTube API requer abrir o app pela janela do Electron (npm run dev).');

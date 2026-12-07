@@ -117,8 +117,13 @@ export class FfmpegService {
     const { ffmpeg } = this.resolveExecutables();
     const totalSec = Math.max(computeProjectDuration(project.clips), 1);
     const fps = project.fps || 30;
-    const width = project.width || 1920;
-    const height = project.height || 1080;
+    const is720 = project.config?.exportResolution === '720p';
+    const baseW = project.width || 1920;
+    const baseH = project.height || 1080;
+    const width = is720 ? Math.round((baseW * 720) / Math.max(baseW, baseH) / 2) * 2 : baseW;
+    const height = is720 ? Math.round((baseH * 720) / Math.max(baseW, baseH) / 2) * 2 : baseH;
+    const cpuProfile = project.config?.exportCpuProfile || 'equilibrado';
+    const threads = cpuProfile === 'leve' ? '2' : cpuProfile === 'equilibrado' ? '4' : '0';
 
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
@@ -235,6 +240,16 @@ export class FfmpegService {
       currentVideoLabel = nextLabel;
     }
 
+    // Marca d'água de texto (opcional)
+    const wmText = (project.config?.watermarkText || '').trim();
+    if (wmText) {
+      const wmAlpha = Math.max(0.1, Math.min(1, project.config?.watermarkOpacity ?? 0.55));
+      filterParts.push(
+        `[${currentVideoLabel}]drawtext=text='${escapeDrawtext(wmText)}':fontsize=24:fontcolor=white@${wmAlpha.toFixed(2)}:x=w-text_w-28:y=24[vwm]`
+      );
+      currentVideoLabel = 'vwm';
+    }
+
     // Áudios (narração + música com ducking automático via sidechaincompress)
     const narrationLabels: string[] = [];
     const musicLabels: string[] = [];
@@ -293,7 +308,7 @@ export class FfmpegService {
     if (hasAudio) {
       args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '192k');
     }
-    args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-t', totalSec.toFixed(3), outputPath);
+    args.push('-threads', threads, '-c:v', 'libx264', '-preset', cpuProfile === 'maximo' ? 'ultrafast' : 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-t', totalSec.toFixed(3), outputPath);
 
     let child: ChildProcess | null = null;
     let cancelled = false;

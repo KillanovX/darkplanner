@@ -17,8 +17,10 @@ import {
 import {
   applyEditorialDirection,
   applySmartHighlights,
+  closeTimelineGaps,
   DEFAULT_STUDIO_CONFIG,
   duplicateClip,
+  fillMusicToDuration,
   LOOK_OPTIONS,
   PLAN_STEPS,
   splitClipAtTime,
@@ -78,6 +80,7 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
   const [showNew, setShowNew] = useState(false);
   const [ambientMood, setAmbientMood] = useState<AmbientMood>('dark-drone');
   const [generatingMusic, setGeneratingMusic] = useState(false);
+  const [showStudioConfig, setShowStudioConfig] = useState(false);
 
   const loadList = async () => {
     const list = await window.darkplanner.listStudioProjects();
@@ -273,6 +276,20 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
     const nextClips = duplicateClip(project.clips, selectedClipId);
     await commitProject({ ...project, clips: nextClips });
     flash('Clipe duplicado.');
+  };
+
+  const handleCloseGaps = async () => {
+    if (!project) return;
+    const nextClips = closeTimelineGaps(project.clips, 'video');
+    await commitProject({ ...project, clips: nextClips });
+    flash('Lacunas fechadas na faixa de vídeo.');
+  };
+
+  const handleFillMusic = async () => {
+    if (!project) return;
+    const nextClips = fillMusicToDuration(project.clips, totalDuration);
+    await commitProject({ ...project, clips: nextClips });
+    flash(`Música preenchida até ${totalDuration.toFixed(1)}s.`);
   };
 
   const activeLookFilter =
@@ -787,8 +804,96 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
             <MaterialIcon name="format_quote" size={14} />
             Sortear Destaques
           </button>
+
+          <button
+            onClick={() => setShowStudioConfig((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border ${
+              showStudioConfig
+                ? 'bg-accent-500/20 border-accent-500/40 text-accent-200'
+                : 'bg-surface-850 border-surface-700 text-zinc-300 hover:text-white'
+            }`}
+          >
+            <MaterialIcon name="palette" size={14} />
+            Marca / Export
+          </button>
         </div>
       </div>
+
+      {/* Painel expansível: Paleta Global, Karaokê, Marca d'água e Perfil de Export */}
+      {showStudioConfig && (
+        <div className="px-4 py-3 bg-surface-950/90 border-b border-surface-700/70 grid grid-cols-2 lg:grid-cols-6 gap-3 text-xs shrink-0">
+          <label className="space-y-1">
+            <span className="text-zinc-400">Cor Global (Karaokê)</span>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={projectConfig.accentColor || '#0EA5E9'}
+                onChange={(e) => updateProjectConfig({ accentColor: e.target.value })}
+                className="w-8 h-7 rounded bg-transparent border border-surface-700 cursor-pointer"
+              />
+              <span className="font-mono text-[11px] text-zinc-300">{projectConfig.accentColor || '#0EA5E9'}</span>
+            </div>
+          </label>
+          <label className="space-y-1 flex flex-col justify-center">
+            <span className="text-zinc-400">Legenda Karaokê</span>
+            <label className="inline-flex items-center gap-1.5 text-zinc-200 cursor-pointer mt-1">
+              <input
+                type="checkbox"
+                checked={projectConfig.karaokeCaptions !== false}
+                onChange={(e) => updateProjectConfig({ karaokeCaptions: e.target.checked })}
+                className="accent-accent-500"
+              />
+              Destacar palavra ativa
+            </label>
+          </label>
+          <label className="space-y-1">
+            <span className="text-zinc-400">Marca d'água (Texto)</span>
+            <input
+              value={projectConfig.watermarkText || ''}
+              onChange={(e) => updateProjectConfig({ watermarkText: e.target.value })}
+              placeholder="@MeuCanal"
+              className="w-full bg-surface-900 border border-surface-700 rounded px-2 py-1 text-zinc-100"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-zinc-400">Opacidade Marca ({Math.round((projectConfig.watermarkOpacity ?? 0.55) * 100)}%)</span>
+            <input
+              type="range"
+              min="0.1"
+              max="1"
+              step="0.05"
+              value={projectConfig.watermarkOpacity ?? 0.55}
+              onChange={(e) => updateProjectConfig({ watermarkOpacity: Number(e.target.value) })}
+              className="w-full accent-accent-500 mt-1"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-zinc-400">Resolução Export</span>
+            <select
+              value={projectConfig.exportResolution || '1080p'}
+              onChange={(e) => updateProjectConfig({ exportResolution: e.target.value as '720p' | '1080p' })}
+              className="w-full bg-surface-900 border border-surface-700 rounded px-2 py-1 text-zinc-200"
+            >
+              <option value="720p">720p (Rápido)</option>
+              <option value="1080p">1080p (Full HD)</option>
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="text-zinc-400">Uso da Máquina</span>
+            <select
+              value={projectConfig.exportCpuProfile || 'equilibrado'}
+              onChange={(e) =>
+                updateProjectConfig({ exportCpuProfile: e.target.value as 'leve' | 'equilibrado' | 'maximo' })
+              }
+              className="w-full bg-surface-900 border border-surface-700 rounded px-2 py-1 text-zinc-200"
+            >
+              <option value="leve">Leve (2 threads)</option>
+              <option value="equilibrado">Equilibrado (4 threads)</option>
+              <option value="maximo">Máximo / Turbo</option>
+            </select>
+          </label>
+        </div>
+      )}
 
       {/* Snapshots bar */}
       {showSnapshots && (
@@ -850,7 +955,17 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
               </div>
             )}
 
-            {/* Overlays de Texto / Destaques */}
+            {/* Marca d'água ao vivo no Preview */}
+            {(projectConfig.watermarkText || '').trim() && (
+              <div
+                style={{ opacity: projectConfig.watermarkOpacity ?? 0.55 }}
+                className="absolute top-3 right-4 text-xs font-semibold text-white tracking-wide pointer-events-none select-none drop-shadow"
+              >
+                {projectConfig.watermarkText}
+              </div>
+            )}
+
+            {/* Overlays de Texto / Destaques (com Karaokê na palavra ativa) */}
             {!projectConfig.mutedTracks.includes('text') &&
               activeTextClips.map((t) => {
                 const raw = t.text || '';
@@ -862,6 +977,11 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
                     : t.textCase === 'title'
                     ? raw.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
                     : raw;
+                const words = formatted.split(/\s+/).filter(Boolean);
+                const progress = Math.min(0.99, Math.max(0, (playhead - t.startSec) / Math.max(t.durationSec, 0.1)));
+                const activeWordIdx = Math.floor(progress * words.length);
+                const karaokeOn = projectConfig.karaokeCaptions !== false;
+                const accentHex = projectConfig.accentColor || '#0EA5E9';
                 return (
                   <div
                     key={t.id}
@@ -869,7 +989,21 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
                     className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 px-4 py-1.5 rounded bg-black/65 backdrop-blur-sm text-center max-w-[85%] font-bold tracking-tight"
                   >
                     <span style={{ fontSize: `${Math.max(12, Math.round((t.fontSize || 52) * 0.42))}px` }}>
-                      {formatted}
+                      {karaokeOn && words.length > 1
+                        ? words.map((w, idx) => (
+                            <span
+                              key={idx}
+                              style={
+                                idx === activeWordIdx
+                                  ? { backgroundColor: accentHex, color: '#05070B', borderRadius: 4, padding: '0 4px' }
+                                  : undefined
+                              }
+                              className="mx-0.5 inline-block"
+                            >
+                              {w}
+                            </span>
+                          ))
+                        : formatted}
                     </span>
                   </div>
                 );
@@ -1133,6 +1267,22 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
               <MaterialIcon name="content_copy" size={14} />
               Duplicar
             </button>
+            <button
+              onClick={handleCloseGaps}
+              title="Fecha todas as lacunas/buracos na faixa de vídeo"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface-800 hover:bg-surface-700 text-zinc-200"
+            >
+              <MaterialIcon name="compress" size={14} />
+              Unir lacunas
+            </button>
+            <button
+              onClick={handleFillMusic}
+              title="Repete a música de fundo até o fim do vídeo"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface-800 hover:bg-surface-700 text-zinc-200"
+            >
+              <MaterialIcon name="repeat" size={14} />
+              Preencher música
+            </button>
           </div>
           <div className="flex items-center gap-2 text-[11px] text-zinc-400">
             <MaterialIcon name="zoom_in" size={15} />
@@ -1222,10 +1372,22 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
                             left: `${clip.startSec * pxPerSec}px`,
                             width: `${Math.max(28, clip.durationSec * pxPerSec)}px`,
                           }}
-                          className={`absolute top-1.5 bottom-1.5 px-2 pr-3 rounded border text-[11px] truncate flex items-center cursor-grab active:cursor-grabbing select-none ${
+                          className={`absolute top-1.5 bottom-1.5 px-2 pr-3 rounded border text-[11px] truncate flex items-center gap-1.5 cursor-grab active:cursor-grabbing select-none overflow-hidden ${
                             track.chipClass
                           } ${isSelected ? 'ring-2 ring-white/80' : 'opacity-90 hover:opacity-100'}`}
                         >
+                          {clip.track === 'video' && clip.sourcePath && clip.mediaKind === 'image' && (
+                            <img
+                              src={window.darkplanner.mediaToUrl(clip.sourcePath)}
+                              alt=""
+                              className="h-6 w-8 object-cover rounded-sm shrink-0 pointer-events-none"
+                            />
+                          )}
+                          {clip.track === 'video' && (
+                            <span className="text-[9px] font-mono px-1 rounded bg-black/50 text-white shrink-0">
+                              {clip.mediaKind === 'video' ? 'VID' : 'IMG'}
+                            </span>
+                          )}
                           <span className="truncate">{clip.track === 'text' ? clip.text || clip.name : clip.name}</span>
                           <div
                             onMouseDown={(e) => {

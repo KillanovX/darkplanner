@@ -4,6 +4,12 @@ import { v4 as uuidv4 } from 'uuid';
 
 export type VideoStage = 'ideia' | 'roteiro' | 'narracao' | 'midia' | 'edicao' | 'exportado';
 
+export interface ChannelShortcut {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface ChannelEditStyle {
   aspectRatio: '16:9' | '9:16' | '1:1';
   fps: 24 | 30 | 60;
@@ -12,6 +18,7 @@ export interface ChannelEditStyle {
   highlightPreset: string;
   fontFamily: string;
   accentColor: string;
+  officialVoice?: string;
   notes: string;
 }
 
@@ -38,6 +45,7 @@ export interface ChannelRecord {
   language: string;
   folderPath: string;
   editStyle: ChannelEditStyle;
+  shortcuts?: ChannelShortcut[];
   videos: ChannelVideo[];
   createdAt: string;
   updatedAt: string;
@@ -298,5 +306,41 @@ export class ChannelStore {
     this.writeChannelFiles(channel);
     this.appendMemory(channel.folderPath, `Estilo de edição atualizado (${channel.editStyle.aspectRatio}, Ken Burns ${channel.editStyle.kenBurnsIntensity}).`);
     return channel;
+  }
+
+  addShortcut(channelId: string, name: string, url: string): ChannelRecord {
+    const channel = this.getById(channelId);
+    const list = channel.shortcuts || [];
+    list.push({ id: uuidv4(), name: name.trim(), url: url.trim() });
+    channel.shortcuts = list;
+    channel.updatedAt = new Date().toISOString();
+    this.writeChannelFiles(channel);
+    return channel;
+  }
+
+  removeShortcut(channelId: string, shortcutId: string): ChannelRecord {
+    const channel = this.getById(channelId);
+    channel.shortcuts = (channel.shortcuts || []).filter((s) => s.id !== shortcutId);
+    channel.updatedAt = new Date().toISOString();
+    this.writeChannelFiles(channel);
+    return channel;
+  }
+
+  readVideoScript(channelId: string, videoId: string): string {
+    const channel = this.getById(channelId);
+    const video = channel.videos.find((v) => v.id === videoId);
+    if (!video) throw new Error('Vídeo não encontrado.');
+    const target = video.scriptPath || path.join(video.folderPath, 'roteiro.md');
+    if (!fs.existsSync(target)) return '';
+    return fs.readFileSync(target, 'utf-8');
+  }
+
+  saveVideoScript(channelId: string, videoId: string, content: string): void {
+    const channel = this.getById(channelId);
+    const video = channel.videos.find((v) => v.id === videoId);
+    if (!video) throw new Error('Vídeo não encontrado.');
+    const target = video.scriptPath || path.join(video.folderPath, 'roteiro.md');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content, 'utf-8');
   }
 }
