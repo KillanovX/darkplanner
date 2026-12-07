@@ -1,7 +1,32 @@
 export type VideoStage = 'ideia' | 'roteiro' | 'narracao' | 'midia' | 'edicao' | 'exportado';
 
+export type AspectRatio = '16:9' | '9:16' | '1:1';
+export type TextCase = 'normal' | 'upper' | 'lower' | 'title';
+export type AmbientMood = 'dark-drone' | 'suspense' | 'doc-calmo' | 'misterio';
+
+export interface AmbientMusicRequest {
+  title?: string;
+  mood: AmbientMood;
+  durationSec: number;
+}
+
+export interface AmbientMusicResult {
+  audioPath: string;
+  durationSec: number;
+  mood: AmbientMood;
+  name: string;
+}
+
+export interface LogEntry {
+  id: string;
+  timestamp: string;
+  level: 'info' | 'warn' | 'error';
+  source: string;
+  message: string;
+}
+
 export interface ChannelEditStyle {
-  aspectRatio: '16:9' | '9:16';
+  aspectRatio: AspectRatio;
   fps: 24 | 30 | 60;
   kenBurnsIntensity: 'suave' | 'medio' | 'intenso';
   defaultTransition: 'none' | 'fade' | 'dissolve' | 'wipe';
@@ -190,6 +215,7 @@ export interface StudioClip {
   // Texto / Destaque
   text?: string;
   textPreset?: 'editorial' | 'impacto' | 'citacao' | 'selo' | 'lower-third';
+  textCase?: TextCase;
   fontSize?: number;
   textColor?: string;
   bgColor?: string;
@@ -201,7 +227,7 @@ export interface StudioProjectSummary {
   name: string;
   channelId?: string;
   videoSlug?: string;
-  aspectRatio: '16:9' | '9:16';
+  aspectRatio: AspectRatio;
   fps: 24 | 30 | 60;
   durationSec: number;
   clipCount: number;
@@ -279,7 +305,7 @@ export interface DarkPlannerAPI {
     niche: string;
     language?: string;
     folderPath?: string;
-    aspectRatio?: '16:9' | '9:16';
+    aspectRatio?: AspectRatio;
   }) => Promise<ChannelRecord>;
   deleteChannel: (channelId: string) => Promise<void>;
   addVideosBatch: (channelId: string, titles: string[]) => Promise<ChannelRecord>;
@@ -322,11 +348,17 @@ export interface DarkPlannerAPI {
   listTtsVoices: () => Promise<string[]>;
   generateTts: (req: TtsGenerateRequest) => Promise<TtsGenerateResult>;
 
+  // Música Ambiente + Logs
+  generateAmbientMusic: (req: AmbientMusicRequest) => Promise<AmbientMusicResult>;
+  listLogs: () => Promise<LogEntry[]>;
+  clearLogs: () => Promise<LogEntry[]>;
+  onLogsUpdate: (cb: (entries: LogEntry[]) => void) => () => void;
+
   // Bloco B: Studio
   listStudioProjects: () => Promise<StudioProjectSummary[]>;
   createStudioProject: (input: {
     name: string;
-    aspectRatio?: '16:9' | '9:16';
+    aspectRatio?: AspectRatio;
     fps?: 24 | 30 | 60;
     channelId?: string;
     videoSlug?: string;

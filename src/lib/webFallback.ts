@@ -239,6 +239,12 @@ export function installWebFallbackIfNeeded(): void {
     generateTts: async () => {
       throw new Error('Geração de TTS offline/local disponível apenas na janela desktop do Electron.');
     },
+    generateAmbientMusic: async () => {
+      throw new Error('Síntese de trilha .WAV disponível apenas na janela desktop do Electron.');
+    },
+    listLogs: async () => [],
+    clearLogs: async () => [],
+    onLogsUpdate: () => () => {},
 
     listStudioProjects: async () =>
       readJson<StudioProject[]>(KEYS.projects, []).map((p) => ({

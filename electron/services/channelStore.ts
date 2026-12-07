@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 export type VideoStage = 'ideia' | 'roteiro' | 'narracao' | 'midia' | 'edicao' | 'exportado';
 
 export interface ChannelEditStyle {
-  aspectRatio: '16:9' | '9:16';
+  aspectRatio: '16:9' | '9:16' | '1:1';
   fps: 24 | 30 | 60;
   kenBurnsIntensity: 'suave' | 'medio' | 'intenso';
   defaultTransition: 'none' | 'fade' | 'dissolve' | 'wipe';
@@ -57,7 +57,7 @@ export function slugify(input: string): string {
     .slice(0, 48) || 'sem-titulo';
 }
 
-export function defaultEditStyle(aspectRatio: '16:9' | '9:16' = '16:9'): ChannelEditStyle {
+export function defaultEditStyle(aspectRatio: '16:9' | '9:16' | '1:1' = '16:9'): ChannelEditStyle {
   return {
     aspectRatio,
     fps: 30,
@@ -179,7 +179,7 @@ export class ChannelStore {
     niche: string;
     language?: string;
     folderPath?: string;
-    aspectRatio?: '16:9' | '9:16';
+    aspectRatio?: '16:9' | '9:16' | '1:1';
   }): ChannelRecord {
     const name = input.name.trim();
     if (!name) throw new Error('Informe um nome para o canal.');

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { v4 as uuidv4 } from 'uuid';
 
 export type TrackKind = 'video' | 'text' | 'narration' | 'music';
+export type AspectRatio = '16:9' | '9:16' | '1:1';
+export type TextCase = 'normal' | 'upper' | 'lower' | 'title';
 export type KenBurnsMode = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
 export type TransitionKind = 'none' | 'fade' | 'dissolve' | 'wipe';
 export type StudioLook = 'neutro' | 'cinema-sombrio' | 'doc-quente' | 'noir' | 'arquivo-vintage';
@@ -30,6 +32,7 @@ export interface StudioClip {
   transitionDurationSec?: number;
   text?: string;
   textPreset?: 'editorial' | 'impacto' | 'citacao' | 'selo' | 'lower-third';
+  textCase?: TextCase;
   fontSize?: number;
   textColor?: string;
   bgColor?: string;
@@ -41,7 +44,7 @@ export interface StudioProjectSummary {
   name: string;
   channelId?: string;
   videoSlug?: string;
-  aspectRatio: '16:9' | '9:16';
+  aspectRatio: AspectRatio;
   fps: 24 | 30 | 60;
   durationSec: number;
   clipCount: number;
@@ -125,14 +128,14 @@ export class StudioStore {
 
   create(input: {
     name: string;
-    aspectRatio?: '16:9' | '9:16';
+    aspectRatio?: AspectRatio;
     fps?: 24 | 30 | 60;
     channelId?: string;
     videoSlug?: string;
   }): StudioProject {
-    const aspectRatio = input.aspectRatio || '16:9';
+    const aspectRatio: AspectRatio = input.aspectRatio || '16:9';
     const width = aspectRatio === '16:9' ? 1920 : 1080;
-    const height = aspectRatio === '16:9' ? 1080 : 1920;
+    const height = aspectRatio === '9:16' ? 1920 : 1080;
     const now = new Date().toISOString();
 
     const project: StudioProject = {
@@ -168,7 +171,7 @@ export class StudioStore {
     const updated: StudioProject = {
       ...project,
       width: project.aspectRatio === '16:9' ? 1920 : 1080,
-      height: project.aspectRatio === '16:9' ? 1080 : 1920,
+      height: project.aspectRatio === '9:16' ? 1920 : 1080,
       durationSec: computeProjectDuration(project.clips || []),
       clipCount: (project.clips || []).length,
       updatedAt: new Date().toISOString(),

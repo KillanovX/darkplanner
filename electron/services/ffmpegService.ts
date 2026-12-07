@@ -214,6 +214,12 @@ export class FfmpegService {
     }
 
     // Textos / Destaques
+    const applyCase = (raw: string, tc?: string) => {
+      if (tc === 'upper') return raw.toUpperCase();
+      if (tc === 'lower') return raw.toLowerCase();
+      if (tc === 'title') return raw.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+      return raw;
+    };
     for (let i = 0; i < textClips.length; i++) {
       const tClip = textClips[i];
       const start = Math.max(0, tClip.startSec);
@@ -222,8 +228,9 @@ export class FfmpegService {
       const color = (tClip.textColor || '#FFFFFF').replace('#', '0x');
       const yExpr = `(h*${((tClip.positionY ?? 78) / 100).toFixed(2)})-text_h/2`;
       const nextLabel = `txt${i}`;
+      const renderedText = applyCase(tClip.text || '', tClip.textCase);
       filterParts.push(
-        `[${currentVideoLabel}]drawtext=text='${escapeDrawtext(tClip.text || '')}':fontsize=${fontSize}:fontcolor=${color}:x=(w-text_w)/2:y=${yExpr}:box=1:boxcolor=black@0.55:boxborderw=18:enable='between(t,${start.toFixed(3)},${end.toFixed(3)})'[${nextLabel}]`
+        `[${currentVideoLabel}]drawtext=text='${escapeDrawtext(renderedText)}':fontsize=${fontSize}:fontcolor=${color}:x=(w-text_w)/2:y=${yExpr}:box=1:boxcolor=black@0.55:boxborderw=18:enable='between(t,${start.toFixed(3)},${end.toFixed(3)})'[${nextLabel}]`
       );
       currentVideoLabel = nextLabel;
     }

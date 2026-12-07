@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChannelRecord, ChannelVideo, ExportJob } from './types';
+import { ChannelRecord, ChannelVideo, ExportJob, LogEntry } from './types';
 import { NavSection, Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { ChannelsView } from './components/channels/ChannelsView';
@@ -9,6 +9,7 @@ import { SrtSyncView } from './components/srt/SrtSyncView';
 import { TtsView } from './components/tts/TtsView';
 import { SkillsLibraryView } from './components/skills/SkillsLibraryView';
 import { ExportQueueView } from './components/export/ExportQueueView';
+import { LogsView } from './components/logs/LogsView';
 import { SettingsView } from './components/settings/SettingsView';
 import { isWebPreviewMode } from './lib/webFallback';
 
@@ -19,22 +20,30 @@ export const App: React.FC = () => {
   const [createChannelToken, setCreateChannelToken] = useState(0);
   const [activeStudioProjectId, setActiveStudioProjectId] = useState<string | null>(null);
   const [exportJobs, setExportJobs] = useState<ExportJob[]>([]);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
   const [ffmpegAvailable, setFfmpegAvailable] = useState(false);
 
   const refreshSystem = async () => {
-    const [ff, jobs, ch] = await Promise.all([
+    const [ff, jobs, ch, logList] = await Promise.all([
       window.darkplanner.getFfmpegStatus(),
       window.darkplanner.listExportJobs(),
       window.darkplanner.listChannels(),
+      window.darkplanner.listLogs(),
     ]);
     setFfmpegAvailable(ff.available);
     setExportJobs(jobs);
     setChannels(ch);
+    setLogs(logList);
   };
 
   useEffect(() => {
     refreshSystem();
-    return window.darkplanner.onExportUpdate((jobs) => setExportJobs(jobs));
+    const unsubExp = window.darkplanner.onExportUpdate((jobs) => setExportJobs(jobs));
+    const unsubLogs = window.darkplanner.onLogsUpdate((entries) => setLogs(entries));
+    return () => {
+      unsubExp();
+      unsubLogs();
+    };
   }, []);
 
   const handleOpenInStudio = async (channel: ChannelRecord, video: ChannelVideo) => {
@@ -136,6 +145,9 @@ export const App: React.FC = () => {
               jobs={exportJobs}
               onClearDone={async () => setExportJobs(await window.darkplanner.clearDoneExports())}
             />
+          )}
+          {section === 'logs' && (
+            <LogsView logs={logs} onClear={async () => setLogs(await window.darkplanner.clearLogs())} />
           )}
           {section === 'settings' && <SettingsView onSettingsChanged={refreshSystem} />}
         </div>

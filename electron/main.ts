@@ -10,6 +10,8 @@ import { SkillsStore, SkillRecord } from './services/skillsStore';
 import { StudioStore, StudioProject } from './services/studioStore';
 import { FfmpegService } from './services/ffmpegService';
 import { TtsService, TtsGenerateRequest } from './services/ttsService';
+import { AmbientMusicService, AmbientMusicRequest } from './services/ambientMusicService';
+import { LogStore } from './services/logStore';
 import { buildCapCutDraftFiles } from './services/capcutExporter';
 
 interface ExportJob {
@@ -94,6 +96,14 @@ app.whenReady().then(() => {
   const studioStore = new StudioStore(() => settingsStore.get().workspaceRoot);
   const ffmpegService = new FfmpegService(() => settingsStore.get().ffmpegCustomPath);
   const ttsService = new TtsService(() => settingsStore.get().workspaceRoot, ffmpegService);
+  const ambientMusicService = new AmbientMusicService(() => settingsStore.get().workspaceRoot);
+  const logStore = new LogStore();
+  logStore.setListener((entries) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('logs:update', entries);
+    }
+  });
+  logStore.add('info', 'app', 'Dark Planner v3 iniciado.');
 
   // Garante workspace padrão
   fs.mkdirSync(settingsStore.get().workspaceRoot, { recursive: true });
@@ -136,8 +146,11 @@ app.whenReady().then(() => {
   ipcMain.handle('channels:list', () => channelStore.list());
   ipcMain.handle(
     'channels:create',
-    (_e, input: { name: string; niche: string; language?: string; folderPath?: string; aspectRatio?: '16:9' | '9:16' }) =>
-      channelStore.create(input)
+    (_e, input: { name: string; niche: string; language?: string; folderPath?: string; aspectRatio?: '16:9' | '9:16' | '1:1' }) => {
+      const created = channelStore.create(input);
+      logStore.add('info', 'canais', `Canal criado: ${created.name} (${created.folderPath})`);
+      return created;
+    }
   );
   ipcMain.handle('channels:delete', (_e, channelId: string) => channelStore.delete(channelId));
   ipcMain.handle('channels:add-videos', (_e, channelId: string, titles: string[]) =>
@@ -196,13 +209,27 @@ app.whenReady().then(() => {
 
   // ─── Text to Speech + SRT automático ───────────────────────────────────────
   ipcMain.handle('tts:voices', () => ttsService.listWindowsVoices());
-  ipcMain.handle('tts:generate', (_e, req: TtsGenerateRequest) => ttsService.generate(req));
+  ipcMain.handle('tts:generate', async (_e, req: TtsGenerateRequest) => {
+    logStore.add('info', 'tts', `Gerando narração (${req.provider})...`);
+    const res = await ttsService.generate(req);
+    logStore.add('info', 'tts', `Narração pronta (${res.durationSec.toFixed(1)}s): ${res.audioPath}`);
+    return res;
+  });
+
+  // ─── Música Ambiente WAV + Logs ────────────────────────────────────────────
+  ipcMain.handle('music:generate', (_e, req: AmbientMusicRequest) => {
+    const res = ambientMusicService.generate(req);
+    logStore.add('info', 'musica', `Trilha ambiente gerada (${res.mood}, ${res.durationSec}s): ${res.name}`);
+    return res;
+  });
+  ipcMain.handle('logs:list', () => logStore.list());
+  ipcMain.handle('logs:clear', () => logStore.clear());
 
   // ─── Bloco B: Studio ───────────────────────────────────────────────────────
   ipcMain.handle('studio:list', () => studioStore.list());
   ipcMain.handle(
     'studio:create',
-    (_e, input: { name: string; aspectRatio?: '16:9' | '9:16'; fps?: 24 | 30 | 60; channelId?: string; videoSlug?: string }) =>
+    (_e, input: { name: string; aspectRatio?: '16:9' | '9:16' | '1:1'; fps?: 24 | 30 | 60; channelId?: string; videoSlug?: string }) =>
       studioStore.create(input)
   );
   ipcMain.handle('studio:get', (_e, projectId: string) => studioStore.get(projectId));

@@ -185,7 +185,7 @@ export function buildCapCutDraftFiles(project: StudioProject, outputParentDir: s
     canvas_config: {
       width: project.width,
       height: project.height,
-      ratio: project.aspectRatio === '16:9' ? '16:9' : '9:16',
+      ratio: project.aspectRatio,
     },
     materials: {
       videos: videosMat,

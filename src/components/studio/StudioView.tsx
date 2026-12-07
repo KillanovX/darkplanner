@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AmbientMood,
+  AspectRatio,
   KenBurnsMode,
   StudioClip,
   StudioLook,
@@ -8,6 +10,7 @@ import {
   StudioProjectConfig,
   StudioProjectSummary,
   StudioSnapshot,
+  TextCase,
   TrackKind,
   TransitionKind,
 } from '../../types';
@@ -71,8 +74,10 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
 
   // Create modal
   const [newName, setNewName] = useState('');
-  const [newRatio, setNewRatio] = useState<'16:9' | '9:16'>('16:9');
+  const [newRatio, setNewRatio] = useState<AspectRatio>('16:9');
   const [showNew, setShowNew] = useState(false);
+  const [ambientMood, setAmbientMood] = useState<AmbientMood>('dark-drone');
+  const [generatingMusic, setGeneratingMusic] = useState(false);
 
   const loadList = async () => {
     const list = await window.darkplanner.listStudioProjects();
@@ -291,6 +296,15 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
       } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 's' && selectedClipId) {
         e.preventDefault();
         handleSplitSelected();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === '+' || e.key === '=')) {
+        e.preventDefault();
+        setPxPerSec((p) => Math.min(64, p + 6));
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === '-' || e.key === '_')) {
+        e.preventDefault();
+        setPxPerSec((p) => Math.max(12, p - 6));
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+        e.preventDefault();
+        setPxPerSec(PX_PER_SEC);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -379,6 +393,36 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
     await commitProject(updated);
     setSelectedClipId(added[0].id);
     flash(`${added.length} mídia(s) adicionada(s) em ${track}.`);
+  };
+
+  const handleGenerateAmbientMusic = async () => {
+    if (!project) return;
+    setGeneratingMusic(true);
+    try {
+      const dur = Math.max(15, Math.min(180, Math.ceil(totalDuration)));
+      const res = await window.darkplanner.generateAmbientMusic({
+        title: `${project.name}_${ambientMood}`,
+        mood: ambientMood,
+        durationSec: dur,
+      });
+      const clip: StudioClip = {
+        id: crypto.randomUUID(),
+        track: 'music',
+        name: `Ambiente (${ambientMood})`,
+        startSec: 0,
+        durationSec: res.durationSec,
+        sourcePath: res.audioPath,
+        mediaKind: 'audio',
+        volume: 0.28,
+      };
+      await commitProject({ ...project, clips: [...project.clips, clip] });
+      setSelectedClipId(clip.id);
+      flash(`Trilha ambiente "${ambientMood}" (${res.durationSec}s) adicionada!`);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGeneratingMusic(false);
+    }
   };
 
   const handleAddTextClip = async (presetId: NonNullable<StudioClip['textPreset']> = 'editorial') => {
@@ -576,11 +620,12 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
               />
               <select
                 value={newRatio}
-                onChange={(e) => setNewRatio(e.target.value as '16:9' | '9:16')}
+                onChange={(e) => setNewRatio(e.target.value as AspectRatio)}
                 className="w-full bg-surface-850 border border-surface-700 rounded-md px-3 py-2 text-xs text-zinc-100"
               >
                 <option value="16:9">16:9 (1920x1080)</option>
                 <option value="9:16">9:16 (1080x1920 Shorts)</option>
+                <option value="1:1">1:1 (1080x1080 Quadrado)</option>
               </select>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setShowNew(false)} className="px-3 py-1.5 text-xs text-zinc-400">
@@ -775,7 +820,11 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
         <div className="flex-1 bg-surface-950 flex flex-col items-center justify-center p-4 overflow-hidden">
           <div
             className={`relative bg-black rounded-lg overflow-hidden border border-surface-700 shadow-2xl flex items-center justify-center ${
-              project.aspectRatio === '16:9' ? 'w-full max-w-[680px] aspect-video' : 'h-full max-h-[380px] aspect-[9/16]'
+              project.aspectRatio === '16:9'
+                ? 'w-full max-w-[680px] aspect-video'
+                : project.aspectRatio === '1:1'
+                ? 'h-full max-h-[380px] aspect-square'
+                : 'h-full max-h-[380px] aspect-[9/16]'
             }`}
           >
             {activeVideoClip?.sourcePath && !projectConfig.mutedTracks.includes('video') ? (
@@ -802,17 +851,29 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
             )}
 
             {/* Overlays de Texto / Destaques */}
-            {activeTextClips.map((t) => (
-              <div
-                key={t.id}
-                style={{ top: `${t.positionY ?? 78}%`, color: t.textColor || '#FFFFFF' }}
-                className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 px-4 py-1.5 rounded bg-black/65 backdrop-blur-sm text-center max-w-[85%] font-bold tracking-tight"
-              >
-                <span style={{ fontSize: `${Math.max(12, Math.round((t.fontSize || 52) * 0.42))}px` }}>
-                  {t.text}
-                </span>
-              </div>
-            ))}
+            {!projectConfig.mutedTracks.includes('text') &&
+              activeTextClips.map((t) => {
+                const raw = t.text || '';
+                const formatted =
+                  t.textCase === 'upper'
+                    ? raw.toUpperCase()
+                    : t.textCase === 'lower'
+                    ? raw.toLowerCase()
+                    : t.textCase === 'title'
+                    ? raw.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+                    : raw;
+                return (
+                  <div
+                    key={t.id}
+                    style={{ top: `${t.positionY ?? 78}%`, color: t.textColor || '#FFFFFF' }}
+                    className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 px-4 py-1.5 rounded bg-black/65 backdrop-blur-sm text-center max-w-[85%] font-bold tracking-tight"
+                  >
+                    <span style={{ fontSize: `${Math.max(12, Math.round((t.fontSize || 52) * 0.42))}px` }}>
+                      {formatted}
+                    </span>
+                  </div>
+                );
+              })}
           </div>
 
           {/* Controles de Reprodução */}
@@ -960,6 +1021,19 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
                       ))}
                     </select>
                   </label>
+                  <label className="block space-y-1">
+                    <span className="text-zinc-400">Caixa de texto</span>
+                    <select
+                      value={selectedClip.textCase || 'normal'}
+                      onChange={(e) => updateSelectedClip({ textCase: e.target.value as TextCase })}
+                      className="w-full bg-surface-850 border border-surface-700 rounded px-2 py-1.5 text-zinc-100"
+                    >
+                      <option value="normal">Normal</option>
+                      <option value="upper">MAIÚSCULAS</option>
+                      <option value="lower">minúsculas</option>
+                      <option value="title">Title Case</option>
+                    </select>
+                  </label>
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1">
                       <span className="text-zinc-400">Tamanho</span>
@@ -1013,6 +1087,25 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
             >
               <MaterialIcon name="music_note" size={15} />
               + Música
+            </button>
+            <select
+              value={ambientMood}
+              onChange={(e) => setAmbientMood(e.target.value as AmbientMood)}
+              className="bg-surface-850 border border-surface-700 rounded px-1.5 py-1 text-[11px] text-zinc-300"
+            >
+              <option value="dark-drone">Dark Drone</option>
+              <option value="suspense">Suspense</option>
+              <option value="doc-calmo">Doc Calmo</option>
+              <option value="misterio">Mistério</option>
+            </select>
+            <button
+              onClick={handleGenerateAmbientMusic}
+              disabled={generatingMusic}
+              title="Sintetiza uma trilha ambiente .WAV 100% gratuita e offline"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300"
+            >
+              <MaterialIcon name="graphic_eq" size={14} />
+              {generatingMusic ? 'Gerando...' : 'Gerar WAV'}
             </button>
             <button
               onClick={() => handleAddTextClip('editorial')}

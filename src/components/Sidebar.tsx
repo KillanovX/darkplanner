@@ -11,6 +11,7 @@ export type NavSection =
   | 'skills'
   | 'niche'
   | 'exports'
+  | 'logs'
   | 'settings';
 
 interface SidebarProps {
@@ -134,6 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="space-y-1">
             <div className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Sistema</div>
             {navBtn('exports', 'Exportações', 'outbox', runningExports)}
+            {navBtn('logs', 'Logs', 'terminal')}
             {navBtn('settings', 'Configurações', 'tune')}
           </div>
         </div>

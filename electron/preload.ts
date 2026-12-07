@@ -47,6 +47,16 @@ const api = {
   listTtsVoices: () => ipcRenderer.invoke('tts:voices'),
   generateTts: (req: unknown) => ipcRenderer.invoke('tts:generate', req),
 
+  // Música Ambiente + Logs
+  generateAmbientMusic: (req: unknown) => ipcRenderer.invoke('music:generate', req),
+  listLogs: () => ipcRenderer.invoke('logs:list'),
+  clearLogs: () => ipcRenderer.invoke('logs:clear'),
+  onLogsUpdate: (cb: (entries: unknown[]) => void) => {
+    const listener = (_e: unknown, entries: unknown[]) => cb(entries);
+    ipcRenderer.on('logs:update', listener);
+    return () => ipcRenderer.removeListener('logs:update', listener);
+  },
+
   // Bloco B: Studio
   listStudioProjects: () => ipcRenderer.invoke('studio:list'),
   createStudioProject: (input: unknown) => ipcRenderer.invoke('studio:create', input),

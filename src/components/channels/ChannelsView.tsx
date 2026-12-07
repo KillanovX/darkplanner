@@ -34,7 +34,7 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
   // Create channel form
   const [name, setName] = useState('');
   const [niche, setNiche] = useState('');
-  const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
+  const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9');
   const [customFolder, setCustomFolder] = useState('');
 
   // Batch titles
@@ -235,11 +235,12 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                   <span className="text-zinc-400">Proporção</span>
                   <select
                     value={selected.editStyle.aspectRatio}
-                    onChange={(e) => handleStyleSave({ aspectRatio: e.target.value as '16:9' | '9:16' })}
+                    onChange={(e) => handleStyleSave({ aspectRatio: e.target.value as '16:9' | '9:16' | '1:1' })}
                     className="w-full bg-surface-850 border border-surface-700 rounded px-2 py-1.5 text-zinc-100"
                   >
                     <option value="16:9">16:9 (Horizontal)</option>
                     <option value="9:16">9:16 (Shorts / Reels)</option>
+                    <option value="1:1">1:1 (Quadrado)</option>
                   </select>
                 </label>
                 <label className="space-y-1">
@@ -389,11 +390,12 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                 <span className="text-zinc-400">Formato</span>
                 <select
                   value={aspectRatio}
-                  onChange={(e) => setAspectRatio(e.target.value as '16:9' | '9:16')}
+                  onChange={(e) => setAspectRatio(e.target.value as '16:9' | '9:16' | '1:1')}
                   className="w-full bg-surface-850 border border-surface-700 rounded-md px-3 py-2 text-zinc-100"
                 >
                   <option value="16:9">16:9 Horizontal</option>
                   <option value="9:16">9:16 Vertical</option>
+                  <option value="1:1">1:1 Quadrado</option>
                 </select>
               </label>
             </div>
