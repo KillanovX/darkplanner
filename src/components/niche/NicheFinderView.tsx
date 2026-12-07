@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChannelRecord,
-  OutlierVideoResult,
+  NicheChannelCard,
   RssFeedVideo,
   SavedNicheIdea,
   TrackedRssChannel,
@@ -12,7 +12,24 @@ interface NicheFinderViewProps {
   onGoToSettings: () => void;
 }
 
-type TabId = 'outliers' | 'rss' | 'ideas';
+type FilterPill = 'all' | 'tracao' | 'novo' | 'outlier' | 'favorites' | 'dobra' | 'rss' | 'ideas';
+
+const DOBRA_ANGLES = [
+  'Mistérios Não Resolvidos',
+  'Histórias Proibidas / Esquecidas',
+  'Bastidores Psicológicos',
+  'Antes e Depois / Evolução',
+  'Erros Fatais e Lições',
+  'Fatos que a Escola Não Ensinou',
+];
+
+const DOBRA_FORMATS = [
+  'Documentário 12-18 min',
+  'Top 5 Curiosidades Rápidas',
+  'Storytelling em 1ª Pessoa',
+  'Linha do Tempo Visual',
+  'Shorts / Reels 60s',
+];
 
 function fmtCompact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -20,22 +37,35 @@ function fmtCompact(n: number): string {
   return String(n);
 }
 
+function fmtChannelAge(iso: string): string {
+  const ms = Date.now() - (Date.parse(iso) || Date.now());
+  const months = Math.max(1, Math.floor(ms / (30.4375 * 86_400_000)));
+  const years = Math.floor(months / 12);
+  const rem = months % 12;
+  if (years > 0) return `${years}a ${rem}m postando`;
+  return `${months}m postando`;
+}
+
 export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings }) => {
-  const [tab, setTab] = useState<TabId>('outliers');
+  const [pill, setPill] = useState<FilterPill>('all');
   const [channels, setChannels] = useState<ChannelRecord[]>([]);
   const [targetChannelId, setTargetChannelId] = useState<string>('');
+  const [catalog, setCatalog] = useState<NicheChannelCard[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Outliers search
-  const [query, setQuery] = useState('');
-  const [days, setDays] = useState<7 | 30 | 90 | 365>(30);
-  const [duration, setDuration] = useState<'any' | 'short' | 'medium' | 'long'>('any');
-  const [lang, setLang] = useState('pt');
-  const [loadingSearch, setLoadingSearch] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [results, setResults] = useState<OutlierVideoResult[]>([]);
+  // Local filters & live discovery
+  const [searchText, setSearchText] = useState('');
+  const [langFilter, setLangFilter] = useState('');
+  const [subsFilter, setSubsFilter] = useState<'all' | 'small' | 'mid' | 'large'>('all');
+  const [sortBy, setSortBy] = useState<'outlier' | 'viewsMonth' | 'subs' | 'newest'>('outlier');
+  const [discovering, setDiscovering] = useState(false);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // RSS monitor
+  // Dobra de Nicho
+  const [baseNiche, setBaseNiche] = useState('História Antiga');
+
+  // RSS
   const [rssChannels, setRssChannels] = useState<TrackedRssChannel[]>([]);
   const [rssInput, setRssInput] = useState('');
   const [rssName, setRssName] = useState('');
@@ -52,13 +82,15 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
 
   useEffect(() => {
     (async () => {
-      const [ch, tracked, saved] = await Promise.all([
+      const [ch, cat, tracked, saved] = await Promise.all([
         window.darkplanner.listChannels(),
+        window.darkplanner.listNicheCatalog(),
         window.darkplanner.listTrackedRss(),
         window.darkplanner.listSavedIdeas(),
       ]);
       setChannels(ch);
       if (ch[0]) setTargetChannelId(ch[0].id);
+      setCatalog(cat);
       setRssChannels(tracked);
       setIdeas(saved);
     })();
@@ -69,48 +101,99 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     setTimeout(() => setFeedback(null), 3500);
   };
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSearchError(null);
-    setLoadingSearch(true);
+  const counts = useMemo(
+    () => ({
+      all: catalog.length,
+      tracao: catalog.filter((c) => c.tags.includes('tracao')).length,
+      novo: catalog.filter((c) => c.tags.includes('novo')).length,
+      outlier: catalog.filter((c) => c.tags.includes('outlier')).length,
+      favorites: catalog.filter((c) => c.favorite).length,
+    }),
+    [catalog]
+  );
+
+  const filteredCatalog = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return catalog
+      .filter((c) => {
+        if (pill === 'tracao' && !c.tags.includes('tracao')) return false;
+        if (pill === 'novo' && !c.tags.includes('novo')) return false;
+        if (pill === 'outlier' && !c.tags.includes('outlier')) return false;
+        if (pill === 'favorites' && !c.favorite) return false;
+        if (langFilter && c.language.toLowerCase() !== langFilter) return false;
+        if (subsFilter === 'small' && c.subscriberCount > 50_000) return false;
+        if (subsFilter === 'mid' && (c.subscriberCount <= 50_000 || c.subscriberCount > 300_000)) return false;
+        if (subsFilter === 'large' && c.subscriberCount <= 300_000) return false;
+        if (q && !`${c.title} ${c.niche} ${c.language}`.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'viewsMonth') return b.viewsPerMonth - a.viewsPerMonth;
+        if (sortBy === 'subs') return b.subscriberCount - a.subscriberCount;
+        if (sortBy === 'newest') return b.publishedAt.localeCompare(a.publishedAt);
+        return b.outlierRatio - a.outlierRatio;
+      });
+  }, [catalog, pill, searchText, langFilter, subsFilter, sortBy]);
+
+  const handleDiscover = async (queryOverride?: string) => {
+    const q = (queryOverride ?? searchText).trim();
+    if (!q) {
+      setDiscoverError('Digite um nicho ou palavra-chave no campo de busca para descobrir canais via YouTube API.');
+      return;
+    }
+    setDiscoverError(null);
+    setDiscovering(true);
     try {
-      const res = await window.darkplanner.searchYouTubeOutliers({
-        query,
-        publishedAfterDays: days,
-        videoDuration: duration,
-        relevanceLanguage: lang || undefined,
+      const updated = await window.darkplanner.discoverNicheChannels({
+        query: q,
+        relevanceLanguage: langFilter || undefined,
+        publishedAfterDays: 90,
         maxResults: 20,
       });
-      setResults(res);
+      setCatalog(updated);
+      setPill('all');
+      flash(`Catálogo atualizado (${updated.length} canais salvos localmente).`);
     } catch (err) {
-      setSearchError(err instanceof Error ? err.message : String(err));
+      setDiscoverError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoadingSearch(false);
+      setDiscovering(false);
+    }
+  };
+
+  const handleExportCatalogJson = () => {
+    const blob = new Blob([JSON.stringify(catalog, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `darkplanner-niche-catalog-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportCatalogFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as NicheChannelCard[];
+      if (!Array.isArray(parsed)) throw new Error('JSON inválido (esperado array de canais).');
+      const updated = await window.darkplanner.importNicheCatalog(parsed);
+      setCatalog(updated);
+      flash(`${parsed.length} canal(is) importado(s) para o catálogo local.`);
+    } catch (err) {
+      setDiscoverError(err instanceof Error ? err.message : String(err));
+    } finally {
+      e.target.value = '';
     }
   };
 
   const handleSendToChannel = async (title: string) => {
     if (!targetChannelId) {
-      flash('Crie um canal primeiro na aba Canais para enviar títulos.');
+      flash('Crie um canal primeiro na aba Gestão de Canais.');
       return;
     }
     await window.darkplanner.addVideosBatch(targetChannelId, [title]);
     const chName = channels.find((c) => c.id === targetChannelId)?.name || 'canal';
     flash(`Título enviado para a fila de "${chName}".`);
-  };
-
-  const handleSaveOutlierIdea = async (v: OutlierVideoResult) => {
-    const updated = await window.darkplanner.saveNicheIdea({
-      niche: query || 'Geral',
-      subniche: v.channelTitle,
-      titleIdea: v.title,
-      referenceUrl: v.url,
-      outlierScore: v.outlierScore,
-      estimatedRpmUsd: v.estimatedRpmUsd,
-      notes: `${fmtCompact(v.viewCount)} views · ${fmtCompact(v.subscriberCount)} inscritos · ${v.outlierScore}x`,
-    });
-    setIdeas(updated);
-    flash('Ideia salva no Banco de Ideias.');
   };
 
   const handleAddRss = async (e: React.FormEvent) => {
@@ -135,8 +218,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     setRssError(null);
     setRssLoading(true);
     try {
-      const list = await window.darkplanner.fetchRssVideos(channelId);
-      setRssVideos(list);
+      setRssVideos(await window.darkplanner.fetchRssVideos(channelId));
     } catch (err) {
       setRssError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -158,189 +240,305 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
     setIdeaNotes('');
   };
 
+  const isCatalogView = pill === 'all' || pill === 'tracao' || pill === 'novo' || pill === 'outlier' || pill === 'favorites';
+
   return (
-    <div className="h-full flex flex-col overflow-hidden">
-      <header className="h-14 px-6 border-b border-surface-700/70 flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-4">
-          <h1 className="text-base font-semibold text-white">Niche Finder</h1>
-          <div className="flex bg-surface-900 border border-surface-700 rounded-lg p-0.5 text-xs">
-            {(
-              [
-                ['outliers', 'Outliers (YouTube API)'],
-                ['rss', 'Monitor RSS (Sem API Key)'],
-                ['ideas', `Banco de Ideias (${ideas.length})`],
-              ] as [TabId, string][]
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setTab(id)}
-                className={`px-3 py-1 rounded-md transition-colors ${
-                  tab === id ? 'bg-surface-700 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+    <div className="h-full flex flex-col overflow-hidden bg-surface-950">
+      {/* Header estilo v2.0.20 */}
+      <header className="px-6 pt-5 pb-3 border-b border-surface-700/60 space-y-4 shrink-0">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-accent-500 flex items-center justify-center text-white shadow-lg shadow-accent-500/20">
+              <MaterialIcon name="radar" size={22} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-lg font-semibold text-white tracking-tight">Niche Finder</h1>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-accent-500/15 text-accent-300 border border-accent-500/30">
+                  {catalog.length} canais locais
+                </span>
+              </div>
+              <p className="text-xs text-zinc-500">Descubra nichos e canais outliers em crescimento no YouTube</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-zinc-500">Enviar títulos para:</span>
+            <select
+              value={targetChannelId}
+              onChange={(e) => setTargetChannelId(e.target.value)}
+              className="bg-surface-900 border border-surface-700 rounded-lg px-2.5 py-1.5 text-zinc-200"
+            >
+              {channels.length === 0 ? (
+                <option value="">Nenhum canal</option>
+              ) : (
+                channels.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))
+              )}
+            </select>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
-          <span className="text-zinc-500">Enviar para:</span>
-          <select
-            value={targetChannelId}
-            onChange={(e) => setTargetChannelId(e.target.value)}
-            className="bg-surface-900 border border-surface-700 rounded-md px-2.5 py-1.5 text-zinc-200"
+        {/* Pills de Descoberta */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap text-xs">
+            {(
+              [
+                ['all', 'Todos', 'apps', counts.all],
+                ['tracao', 'Tração Recente', 'trending_up', counts.tracao],
+                ['novo', 'Canais Novos', 'auto_awesome', counts.novo],
+                ['outlier', 'Outliers', 'bolt', counts.outlier],
+                ['dobra', 'Dobra de Nicho', 'account_tree', undefined],
+                ['rss', 'Monitor RSS', 'rss_feed', rssChannels.length || undefined],
+                ['ideas', 'Banco de Ideias', 'lightbulb', ideas.length || undefined],
+              ] as [FilterPill, string, string, number | undefined][]
+            ).map(([id, label, icon, count]) => {
+              const active = pill === id;
+              const isOutlier = id === 'outlier';
+              return (
+                <button
+                  key={id}
+                  onClick={() => setPill(id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-colors ${
+                    active
+                      ? isOutlier
+                        ? 'bg-pink-500/15 border-pink-500/50 text-pink-300 font-medium'
+                        : 'bg-accent-500/15 border-accent-500/40 text-white font-medium'
+                      : 'bg-surface-900/60 border-surface-700/60 text-zinc-400 hover:text-zinc-200 hover:bg-surface-850'
+                  }`}
+                >
+                  <MaterialIcon name={icon} size={15} />
+                  <span>{label}</span>
+                  {count !== undefined && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                        isOutlier && active ? 'bg-pink-500/30 text-pink-200' : 'bg-surface-800 text-zinc-400'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            onClick={() => setPill(pill === 'favorites' ? 'all' : 'favorites')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors ${
+              pill === 'favorites'
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 font-medium'
+                : 'bg-surface-900 border-surface-700 text-zinc-300 hover:text-white'
+            }`}
           >
-            {channels.length === 0 ? (
-              <option value="">Nenhum canal</option>
-            ) : (
-              channels.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))
-            )}
-          </select>
+            <MaterialIcon name="favorite_border" size={15} />
+            Favoritos ({counts.favorites})
+          </button>
         </div>
       </header>
 
       {feedback && (
-        <div className="px-6 py-2 bg-emerald-500/15 border-b border-emerald-500/30 text-xs text-emerald-300">
+        <div className="px-6 py-2 bg-emerald-500/15 border-b border-emerald-500/30 text-xs text-emerald-300 shrink-0">
           {feedback}
         </div>
       )}
 
-      {/* TAB 1: OUTLIERS */}
-      {tab === 'outliers' && (
+      {/* VIEW: CATÁLOGO DE CANAIS (CARDS 3 COLUNAS) */}
+      {isCatalogView && (
         <div className="flex-1 flex flex-col overflow-hidden">
-          <form onSubmit={handleSearch} className="px-6 py-4 bg-surface-900/50 border-b border-surface-700/60 flex flex-wrap items-center gap-2.5">
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Pesquisar nicho ou subnicho (ex.: curiosidades históricas, filosofia estoica)..."
-              className="flex-1 min-w-[260px] bg-surface-850 border border-surface-700 rounded-md px-3 py-2 text-xs text-zinc-100"
-            />
+          {/* Barra de busca e filtros */}
+          <div className="px-6 py-3 bg-surface-900/40 border-b border-surface-700/60 flex flex-wrap items-center gap-2 text-xs shrink-0">
+            <div className="flex-1 min-w-[240px] relative">
+              <MaterialIcon name="search" size={16} className="text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleDiscover()}
+                placeholder="Buscar por nome, nicho ou pesquisar novos canais na YouTube API..."
+                className="w-full bg-surface-900 border border-surface-700 rounded-lg pl-9 pr-3 py-2 text-zinc-100"
+              />
+            </div>
+
             <select
-              value={days}
-              onChange={(e) => setDays(Number(e.target.value) as 7 | 30 | 90 | 365)}
-              className="bg-surface-850 border border-surface-700 rounded-md px-2.5 py-2 text-xs text-zinc-200"
+              value={langFilter}
+              onChange={(e) => setLangFilter(e.target.value)}
+              className="bg-surface-900 border border-surface-700 rounded-lg px-2.5 py-2 text-zinc-300"
             >
-              <option value={7}>Últimos 7 dias</option>
-              <option value={30}>Últimos 30 dias</option>
-              <option value={90}>Últimos 90 dias</option>
-              <option value={365}>Último ano</option>
-            </select>
-            <select
-              value={duration}
-              onChange={(e) => setDuration(e.target.value as 'any' | 'short' | 'medium' | 'long')}
-              className="bg-surface-850 border border-surface-700 rounded-md px-2.5 py-2 text-xs text-zinc-200"
-            >
-              <option value="any">Qualquer duração</option>
-              <option value="short">Curtos (&lt; 4 min)</option>
-              <option value="medium">Médios (4–20 min)</option>
-              <option value="long">Longos (&gt; 20 min)</option>
-            </select>
-            <select
-              value={lang}
-              onChange={(e) => setLang(e.target.value)}
-              className="bg-surface-850 border border-surface-700 rounded-md px-2.5 py-2 text-xs text-zinc-200"
-            >
+              <option value="">Idioma: Todos</option>
               <option value="pt">Português</option>
               <option value="en">Inglês</option>
               <option value="es">Espanhol</option>
-              <option value="">Qualquer idioma</option>
             </select>
-            <button
-              type="submit"
-              disabled={loadingSearch}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-accent-500 hover:bg-accent-600 disabled:opacity-50 text-xs font-medium text-white"
+
+            <select
+              value={subsFilter}
+              onChange={(e) => setSubsFilter(e.target.value as 'all' | 'small' | 'mid' | 'large')}
+              className="bg-surface-900 border border-surface-700 rounded-lg px-2.5 py-2 text-zinc-300"
             >
-              <MaterialIcon name="search" size={16} />
-              {loadingSearch ? 'Buscando...' : 'Buscar Outliers'}
+              <option value="all">Inscritos: Todos</option>
+              <option value="small">&lt; 50K</option>
+              <option value="mid">50K – 300K</option>
+              <option value="large">&gt; 300K</option>
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as 'outlier' | 'viewsMonth' | 'subs' | 'newest')}
+              className="bg-surface-900 border border-surface-700 rounded-lg px-2.5 py-2 text-zinc-300"
+            >
+              <option value="outlier">Ordenar: Outlier</option>
+              <option value="viewsMonth">Views / mês</option>
+              <option value="subs">Inscritos</option>
+              <option value="newest">Mais novos</option>
+            </select>
+
+            <button
+              onClick={() => handleDiscover()}
+              disabled={discovering}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent-500 hover:bg-accent-600 disabled:opacity-50 text-white font-medium"
+            >
+              <MaterialIcon name="travel_explore" size={16} />
+              {discovering ? 'Buscando...' : 'Descobrir Canais'}
             </button>
-          </form>
+
+            <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportCatalogFile} className="hidden" />
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              title="Importar catálogo JSON"
+              className="p-2 rounded-lg bg-surface-900 border border-surface-700 text-zinc-400 hover:text-white"
+            >
+              <MaterialIcon name="upload_file" size={16} />
+            </button>
+            {catalog.length > 0 && (
+              <button
+                onClick={handleExportCatalogJson}
+                title="Exportar catálogo JSON"
+                className="p-2 rounded-lg bg-surface-900 border border-surface-700 text-zinc-400 hover:text-white"
+              >
+                <MaterialIcon name="download" size={16} />
+              </button>
+            )}
+          </div>
 
           <div className="flex-1 overflow-y-auto p-6">
-            {searchError && (
-              <div className="mb-4 p-4 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-4 text-xs text-amber-200">
-                <span>{searchError}</span>
+            {discoverError && (
+              <div className="mb-4 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-4 text-xs text-amber-200">
+                <span>{discoverError}</span>
                 <button
                   onClick={onGoToSettings}
-                  className="px-3 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 font-medium shrink-0"
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 font-medium shrink-0"
                 >
-                  Configurar API Key
+                  Configurar YouTube API Key
                 </button>
               </div>
             )}
 
-            {results.length === 0 ? (
-              <div className="p-10 rounded-xl border border-dashed border-surface-700 text-center space-y-2">
-                <MaterialIcon name="insights" size={34} className="text-zinc-600" />
-                <p className="text-sm text-zinc-300">Encontre vídeos outliers em canais pequenos</p>
+            {filteredCatalog.length === 0 ? (
+              <div className="p-12 rounded-xl border border-dashed border-surface-700 text-center space-y-2.5">
+                <MaterialIcon name="radar" size={38} className="text-zinc-600" />
+                <p className="text-sm font-medium text-zinc-200">Nenhum canal neste filtro ainda</p>
                 <p className="text-xs text-zinc-500 max-w-lg mx-auto">
-                  O Outlier Score calcula <code className="text-zinc-300">Views / Inscritos</code> para destacar temas
-                  que estão furando a bolha. Usa sua chave gratuita da YouTube Data API v3 (10.000 unidades/dia).
+                  Digite um nicho acima e clique em <strong>Descobrir Canais</strong> (usando sua chave gratuita da
+                  YouTube Data API v3) para montar seu banco local de canais outliers, ou importe um catálogo JSON.
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                {results.map((v) => (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {filteredCatalog.map((ch) => (
                   <div
-                    key={v.videoId}
-                    className="p-3 rounded-lg bg-surface-900 border border-surface-700/70 flex gap-3 hover:border-surface-700"
+                    key={ch.channelId}
+                    className="rounded-xl bg-surface-900 border border-surface-700/80 hover:border-accent-500/40 transition-colors p-4 flex flex-col gap-3.5"
                   >
-                    <img
-                      src={v.thumbnailUrl}
-                      alt={v.title}
-                      className="w-40 h-24 object-cover rounded-md bg-surface-850 shrink-0"
-                    />
-                    <div className="min-w-0 flex-1 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
+                    {/* Topo do Card: Avatar + Nome + Badge Outlier + Favoritar */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {ch.avatarUrl ? (
+                          <img src={ch.avatarUrl} alt={ch.title} className="w-10 h-10 rounded-full object-cover bg-surface-800 shrink-0" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-surface-800 flex items-center justify-center text-xs font-bold text-accent-400 shrink-0">
+                            {ch.title.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
                           <button
-                            onClick={() => window.darkplanner.openExternal(v.url)}
-                            className="text-left text-xs font-semibold text-white hover:text-accent-400 line-clamp-2"
+                            onClick={() => window.darkplanner.openExternal(`https://www.youtube.com/channel/${ch.channelId}`)}
+                            className="text-sm font-semibold text-white hover:text-accent-400 truncate block text-left"
                           >
-                            {v.title}
+                            {ch.title}
                           </button>
-                          <span
-                            className={`px-2 py-0.5 rounded font-mono text-[11px] font-semibold shrink-0 ${
-                              v.outlierScore >= 5
-                                ? 'bg-emerald-500/20 text-emerald-300'
-                                : v.outlierScore >= 1.5
-                                ? 'bg-amber-500/20 text-amber-300'
-                                : 'bg-surface-800 text-zinc-300'
-                            }`}
-                          >
-                            {v.outlierScore}x
-                          </span>
-                        </div>
-                        <div className="mt-1 text-[11px] text-zinc-400 truncate">
-                          {v.channelTitle} · {fmtCompact(v.subscriberCount)} inscritos
+                          <div className="text-[11px] text-zinc-500 truncate">
+                            {ch.niche} · {ch.language.toUpperCase()}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-3 text-[11px] font-mono text-zinc-400">
-                          <span>{fmtCompact(v.viewCount)} views</span>
-                          <span>{fmtCompact(v.viewsPerHour)}/h</span>
-                          <span>~${v.estimatedRevenueUsd}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => handleSaveOutlierIdea(v)}
-                            className="px-2 py-1 rounded bg-surface-800 hover:bg-surface-700 text-[11px] text-zinc-200"
-                          >
-                            Salvar
-                          </button>
-                          <button
-                            onClick={() => handleSendToChannel(v.title)}
-                            className="px-2 py-1 rounded bg-accent-500/20 hover:bg-accent-500/30 text-[11px] text-accent-300 font-medium"
-                          >
-                            + Fila
-                          </button>
-                        </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {ch.tags.includes('outlier') && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-pink-500/15 text-pink-300 border border-pink-500/30">
+                            Outlier
+                          </span>
+                        )}
+                        <button
+                          onClick={async () => setCatalog(await window.darkplanner.toggleFavoriteNicheChannel(ch.channelId))}
+                          className={`p-1 rounded hover:bg-surface-800 ${ch.favorite ? 'text-rose-400' : 'text-zinc-500 hover:text-zinc-200'}`}
+                        >
+                          <MaterialIcon name={ch.favorite ? 'favorite' : 'favorite_border'} size={17} />
+                        </button>
                       </div>
+                    </div>
+
+                    {/* Tira de 3 thumbnails dos vídeos de destaque */}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {ch.topVideos.slice(0, 3).map((v) => (
+                        <button
+                          key={v.videoId}
+                          onClick={() => handleSendToChannel(v.title)}
+                          title={`Clique para enviar "${v.title}" para a fila do canal`}
+                          className="relative aspect-video rounded-md overflow-hidden bg-surface-850 group"
+                        >
+                          <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                          <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                            {fmtCompact(v.viewCount)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Grid de 4 KPIs (Inscritos, Views, Vídeos, Outlier) */}
+                    <div className="grid grid-cols-4 gap-2 pt-1 text-center">
+                      <div>
+                        <div className="text-sm font-bold text-white font-mono">{fmtCompact(ch.subscriberCount)}</div>
+                        <div className="text-[9px] uppercase tracking-wider text-zinc-500">Inscritos</div>
+                      </div>
+                      <div>
+                        <div className="text-sm font-bold text-white font-mono">{fmtCompact(ch.totalViews)}</div>
+                        <div className="text-[9px] uppercase tracking-wider text-zinc-500">Views</div>
+                      </div>
+                      <div>
+                        <div className="text-sm font-bold text-white font-mono">{ch.videoCount}</div>
+                        <div className="text-[9px] uppercase tracking-wider text-zinc-500">Vídeos</div>
+                      </div>
+                      <div>
+                        <div className="text-sm font-bold text-amber-400 font-mono">{ch.outlierRatio}x</div>
+                        <div className="text-[9px] uppercase tracking-wider text-zinc-500">Outlier</div>
+                      </div>
+                    </div>
+
+                    {/* Rodapé técnico */}
+                    <div className="pt-2.5 border-t border-surface-700/60 flex items-center justify-between text-[11px] text-zinc-500">
+                      <span className="truncate">
+                        {fmtChannelAge(ch.publishedAt)} · {ch.videosPerMonth} vid/mês · {fmtCompact(ch.viewsPerMonth)}/mês
+                      </span>
+                      <button
+                        onClick={async () => setCatalog(await window.darkplanner.removeNicheCatalogChannel(ch.channelId))}
+                        title="Remover do catálogo local"
+                        className="text-zinc-600 hover:text-rose-400 shrink-0 ml-2"
+                      >
+                        <MaterialIcon name="close" size={14} />
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -350,48 +548,98 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
         </div>
       )}
 
-      {/* TAB 2: MONITOR RSS (SEM API KEY) */}
-      {tab === 'rss' && (
+      {/* VIEW: DOBRA DE NICHO */}
+      {pill === 'dobra' && (
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          <div className="p-4 rounded-xl bg-surface-900 border border-surface-700/80 flex items-center gap-3">
+            <input
+              value={baseNiche}
+              onChange={(e) => setBaseNiche(e.target.value)}
+              placeholder="Digite um nicho amplo (ex.: História, Finanças, Psicologia, Espaço)..."
+              className="flex-1 bg-surface-850 border border-surface-700 rounded-lg px-3 py-2 text-sm text-white"
+            />
+            <span className="text-xs text-zinc-500">Gera combinações de micro-nichos automaticamente</span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {DOBRA_ANGLES.map((angle, idx) => {
+              const format = DOBRA_FORMATS[idx % DOBRA_FORMATS.length];
+              const combo = `${baseNiche.trim() || 'Nicho'} — ${angle}`;
+              return (
+                <div key={angle} className="p-4 rounded-xl bg-surface-900 border border-surface-700/70 space-y-3">
+                  <div className="text-[11px] font-mono text-accent-400">{format}</div>
+                  <div className="text-sm font-semibold text-white">{combo}</div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      onClick={() => {
+                        setSearchText(combo);
+                        setPill('all');
+                        handleDiscover(combo);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-accent-500/15 hover:bg-accent-500/25 text-xs text-accent-300 font-medium"
+                    >
+                      Pesquisar Outliers
+                    </button>
+                    <button
+                      onClick={async () => {
+                        setIdeas(
+                          await window.darkplanner.saveNicheIdea({
+                            niche: baseNiche.trim() || 'Geral',
+                            subniche: angle,
+                            titleIdea: combo,
+                            notes: `Formato sugerido: ${format}`,
+                          })
+                        );
+                        flash('Subnicho salvo no Banco de Ideias.');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-xs text-zinc-300"
+                    >
+                      Salvar Ideia
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* VIEW: MONITOR RSS */}
+      {pill === 'rss' && (
         <div className="flex-1 flex overflow-hidden">
           <div className="w-80 border-r border-surface-700/70 p-4 flex flex-col gap-4 bg-surface-900/40">
             <form onSubmit={handleAddRss} className="space-y-2.5 text-xs">
-              <div className="font-medium text-zinc-200">Acompanhar canal concorrente</div>
+              <div className="font-medium text-zinc-200">Monitorar canal via RSS (sem API Key)</div>
               {rssError && <div className="p-2 rounded bg-rose-500/15 text-rose-300">{rssError}</div>}
               <input
                 required
                 value={rssInput}
                 onChange={(e) => setRssInput(e.target.value)}
                 placeholder="Channel ID (UC...) ou URL /channel/UC..."
-                className="w-full bg-surface-850 border border-surface-700 rounded px-2.5 py-1.5 text-zinc-100"
+                className="w-full bg-surface-850 border border-surface-700 rounded-lg px-2.5 py-1.5 text-zinc-100"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
                   value={rssName}
                   onChange={(e) => setRssName(e.target.value)}
                   placeholder="Nome"
-                  className="bg-surface-850 border border-surface-700 rounded px-2.5 py-1.5 text-zinc-100"
+                  className="bg-surface-850 border border-surface-700 rounded-lg px-2.5 py-1.5 text-zinc-100"
                 />
                 <input
                   value={rssNiche}
                   onChange={(e) => setRssNiche(e.target.value)}
                   placeholder="Nicho"
-                  className="bg-surface-850 border border-surface-700 rounded px-2.5 py-1.5 text-zinc-100"
+                  className="bg-surface-850 border border-surface-700 rounded-lg px-2.5 py-1.5 text-zinc-100"
                 />
               </div>
-              <button
-                type="submit"
-                className="w-full py-1.5 rounded bg-accent-500 hover:bg-accent-600 text-white font-medium"
-              >
-                Adicionar ao Monitor RSS
+              <button type="submit" className="w-full py-1.5 rounded-lg bg-accent-500 hover:bg-accent-600 text-white font-medium">
+                Adicionar Canal RSS
               </button>
             </form>
 
             <div className="flex-1 overflow-y-auto space-y-1.5">
               {rssChannels.map((c) => (
-                <div
-                  key={c.channelId}
-                  className="p-2.5 rounded-lg bg-surface-900 border border-surface-700/70 flex items-center justify-between gap-2"
-                >
+                <div key={c.channelId} className="p-2.5 rounded-lg bg-surface-900 border border-surface-700/70 flex items-center justify-between gap-2">
                   <button onClick={() => handleLoadRssFeed(c.channelId)} className="text-left min-w-0 flex-1">
                     <div className="text-xs font-medium text-white truncate">{c.name}</div>
                     <div className="text-[11px] text-zinc-500 truncate">{c.niche}</div>
@@ -411,17 +659,11 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
             {rssLoading ? (
               <p className="text-xs text-zinc-400">Carregando feed RSS oficial do YouTube...</p>
             ) : rssVideos.length === 0 ? (
-              <p className="text-xs text-zinc-500">
-                Selecione um canal monitorado à esquerda para carregar os últimos vídeos publicados (sem consumir cota
-                de API).
-              </p>
+              <p className="text-xs text-zinc-500">Selecione um canal à esquerda para listar os vídeos recentes.</p>
             ) : (
               <div className="space-y-2.5">
                 {rssVideos.map((v) => (
-                  <div
-                    key={v.videoId}
-                    className="p-3 rounded-lg bg-surface-900 border border-surface-700/70 flex items-center justify-between gap-4"
-                  >
+                  <div key={v.videoId} className="p-3 rounded-lg bg-surface-900 border border-surface-700/70 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
                       <img src={v.thumbnailUrl} alt={v.title} className="w-28 h-16 object-cover rounded shrink-0" />
                       <div className="min-w-0">
@@ -438,7 +680,7 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
                     </div>
                     <button
                       onClick={() => handleSendToChannel(v.title)}
-                      className="px-2.5 py-1.5 rounded bg-accent-500/20 hover:bg-accent-500/30 text-xs text-accent-300 shrink-0"
+                      className="px-2.5 py-1.5 rounded-lg bg-accent-500/20 hover:bg-accent-500/30 text-xs text-accent-300 shrink-0"
                     >
                       + Fila do Canal
                     </button>
@@ -450,57 +692,46 @@ export const NicheFinderView: React.FC<NicheFinderViewProps> = ({ onGoToSettings
         </div>
       )}
 
-      {/* TAB 3: BANCO DE IDEIAS */}
-      {tab === 'ideas' && (
+      {/* VIEW: BANCO DE IDEIAS */}
+      {pill === 'ideas' && (
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
-          <form onSubmit={handleManualIdea} className="p-4 rounded-lg bg-surface-900 border border-surface-700/70 grid grid-cols-12 gap-2.5 text-xs">
+          <form onSubmit={handleManualIdea} className="p-4 rounded-xl bg-surface-900 border border-surface-700/70 grid grid-cols-12 gap-2.5 text-xs">
             <input
               value={ideaNiche}
               onChange={(e) => setIdeaNiche(e.target.value)}
               placeholder="Nicho"
-              className="col-span-3 bg-surface-850 border border-surface-700 rounded px-2.5 py-2 text-zinc-100"
+              className="col-span-3 bg-surface-850 border border-surface-700 rounded-lg px-2.5 py-2 text-zinc-100"
             />
             <input
               required
               value={ideaTitle}
               onChange={(e) => setIdeaTitle(e.target.value)}
               placeholder="Ideia de título vencedor..."
-              className="col-span-5 bg-surface-850 border border-surface-700 rounded px-2.5 py-2 text-zinc-100"
+              className="col-span-5 bg-surface-850 border border-surface-700 rounded-lg px-2.5 py-2 text-zinc-100"
             />
             <input
               value={ideaNotes}
               onChange={(e) => setIdeaNotes(e.target.value)}
               placeholder="Notas / gancho"
-              className="col-span-2 bg-surface-850 border border-surface-700 rounded px-2.5 py-2 text-zinc-100"
+              className="col-span-2 bg-surface-850 border border-surface-700 rounded-lg px-2.5 py-2 text-zinc-100"
             />
-            <button
-              type="submit"
-              className="col-span-2 rounded bg-accent-500 hover:bg-accent-600 text-white font-medium"
-            >
+            <button type="submit" className="col-span-2 rounded-lg bg-accent-500 hover:bg-accent-600 text-white font-medium">
               Salvar Ideia
             </button>
           </form>
 
           <div className="space-y-2">
             {ideas.map((idea) => (
-              <div
-                key={idea.id}
-                className="p-3.5 rounded-lg bg-surface-900 border border-surface-700/70 flex items-center justify-between gap-4"
-              >
+              <div key={idea.id} className="p-3.5 rounded-xl bg-surface-900 border border-surface-700/70 flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] px-2 py-0.5 rounded bg-surface-800 text-zinc-300">{idea.niche}</span>
-                    {idea.outlierScore !== undefined && (
-                      <span className="text-[11px] font-mono text-emerald-400">{idea.outlierScore}x</span>
-                    )}
-                  </div>
+                  <span className="text-[11px] px-2 py-0.5 rounded bg-surface-800 text-zinc-300">{idea.niche}</span>
                   <div className="text-sm font-medium text-white mt-1">{idea.titleIdea}</div>
                   {idea.notes && <div className="text-xs text-zinc-400 mt-0.5">{idea.notes}</div>}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     onClick={() => handleSendToChannel(idea.titleIdea)}
-                    className="px-2.5 py-1.5 rounded bg-accent-500/20 hover:bg-accent-500/30 text-xs text-accent-300"
+                    className="px-2.5 py-1.5 rounded-lg bg-accent-500/20 hover:bg-accent-500/30 text-xs text-accent-300"
                   >
                     + Enviar p/ Canal
                   </button>

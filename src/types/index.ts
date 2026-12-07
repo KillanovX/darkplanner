@@ -99,6 +99,47 @@ export interface SavedNicheIdea {
   createdAt: string;
 }
 
+export interface NicheChannelTopVideo {
+  videoId: string;
+  title: string;
+  thumbnailUrl: string;
+  viewCount: number;
+  url: string;
+}
+
+export interface NicheChannelCard {
+  channelId: string;
+  title: string;
+  avatarUrl: string;
+  niche: string;
+  language: string;
+  publishedAt: string;
+  subscriberCount: number;
+  totalViews: number;
+  videoCount: number;
+  videosPerMonth: number;
+  viewsPerMonth: number;
+  outlierRatio: number;
+  topVideos: NicheChannelTopVideo[];
+  tags: ('outlier' | 'novo' | 'tracao')[];
+  favorite: boolean;
+  addedAt: string;
+  updatedAt: string;
+}
+
+export interface SkillRecord {
+  id: string;
+  title: string;
+  category: 'Estilos' | 'Prompts SRT' | 'Roteiro' | 'Personagens' | 'Direção' | 'Personalizada';
+  badge: string;
+  description: string;
+  content: string;
+  favorite: boolean;
+  copyCount: number;
+  builtIn: boolean;
+  createdAt: string;
+}
+
 // ─── Studio Visual ───────────────────────────────────────────────────────────
 
 export type TrackKind = 'video' | 'text' | 'narration' | 'music';
@@ -229,6 +270,24 @@ export interface DarkPlannerAPI {
   listSavedIdeas: () => Promise<SavedNicheIdea[]>;
   saveNicheIdea: (idea: Omit<SavedNicheIdea, 'id' | 'createdAt'>) => Promise<SavedNicheIdea[]>;
   deleteNicheIdea: (id: string) => Promise<SavedNicheIdea[]>;
+  listNicheCatalog: () => Promise<NicheChannelCard[]>;
+  discoverNicheChannels: (params: NicheSearchParams) => Promise<NicheChannelCard[]>;
+  toggleFavoriteNicheChannel: (channelId: string) => Promise<NicheChannelCard[]>;
+  removeNicheCatalogChannel: (channelId: string) => Promise<NicheChannelCard[]>;
+  importNicheCatalog: (channels: NicheChannelCard[]) => Promise<NicheChannelCard[]>;
+
+  // Biblioteca de Skills
+  listSkills: () => Promise<SkillRecord[]>;
+  createSkill: (input: {
+    title: string;
+    category: SkillRecord['category'];
+    badge?: string;
+    description: string;
+    content: string;
+  }) => Promise<SkillRecord[]>;
+  toggleFavoriteSkill: (id: string) => Promise<SkillRecord[]>;
+  incrementSkillCopy: (id: string) => Promise<SkillRecord[]>;
+  deleteSkill: (id: string) => Promise<SkillRecord[]>;
 
   // Bloco B: Studio
   listStudioProjects: () => Promise<StudioProjectSummary[]>;

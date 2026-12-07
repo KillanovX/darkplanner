@@ -5,7 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { v4 as uuidv4 } from 'uuid';
 import { SettingsStore, AppSettings } from './services/settingsStore';
 import { ChannelStore, ChannelEditStyle, ChannelVideo } from './services/channelStore';
-import { NicheService, NicheSearchParams, SavedNicheIdea } from './services/nicheService';
+import { NicheService, NicheSearchParams, SavedNicheIdea, NicheChannelCard } from './services/nicheService';
+import { SkillsStore, SkillRecord } from './services/skillsStore';
 import { StudioStore, StudioProject } from './services/studioStore';
 import { FfmpegService } from './services/ffmpegService';
 import { buildCapCutDraftFiles } from './services/capcutExporter';
@@ -88,6 +89,7 @@ app.whenReady().then(() => {
   const settingsStore = new SettingsStore(userDataDir);
   const channelStore = new ChannelStore(userDataDir, () => settingsStore.get().workspaceRoot);
   const nicheService = new NicheService(userDataDir);
+  const skillsStore = new SkillsStore(userDataDir);
   const studioStore = new StudioStore(() => settingsStore.get().workspaceRoot);
   const ffmpegService = new FfmpegService(() => settingsStore.get().ffmpegCustomPath);
 
@@ -170,6 +172,25 @@ app.whenReady().then(() => {
     nicheService.saveIdea(idea)
   );
   ipcMain.handle('niche:ideas-delete', (_e, id: string) => nicheService.deleteIdea(id));
+  ipcMain.handle('niche:catalog-list', () => nicheService.listCatalog());
+  ipcMain.handle('niche:catalog-discover', (_e, params: NicheSearchParams) => {
+    const cfg = settingsStore.get();
+    return nicheService.discoverChannels(params, cfg.youtubeApiKey, cfg.defaultRpmUsd);
+  });
+  ipcMain.handle('niche:catalog-favorite', (_e, channelId: string) => nicheService.toggleFavoriteChannel(channelId));
+  ipcMain.handle('niche:catalog-remove', (_e, channelId: string) => nicheService.removeCatalogChannel(channelId));
+  ipcMain.handle('niche:catalog-import', (_e, channels: NicheChannelCard[]) => nicheService.importCatalog(channels));
+
+  // ─── Biblioteca de Skills ──────────────────────────────────────────────────
+  ipcMain.handle('skills:list', () => skillsStore.list());
+  ipcMain.handle(
+    'skills:create',
+    (_e, input: { title: string; category: SkillRecord['category']; badge?: string; description: string; content: string }) =>
+      skillsStore.create(input)
+  );
+  ipcMain.handle('skills:favorite', (_e, id: string) => skillsStore.toggleFavorite(id));
+  ipcMain.handle('skills:copy', (_e, id: string) => skillsStore.incrementCopy(id));
+  ipcMain.handle('skills:delete', (_e, id: string) => skillsStore.delete(id));
 
   // ─── Bloco B: Studio ───────────────────────────────────────────────────────
   ipcMain.handle('studio:list', () => studioStore.list());

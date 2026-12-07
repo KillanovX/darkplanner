@@ -60,9 +60,38 @@ export interface SavedNicheIdea {
   createdAt: string;
 }
 
+export interface NicheChannelTopVideo {
+  videoId: string;
+  title: string;
+  thumbnailUrl: string;
+  viewCount: number;
+  url: string;
+}
+
+export interface NicheChannelCard {
+  channelId: string;
+  title: string;
+  avatarUrl: string;
+  niche: string;
+  language: string;
+  publishedAt: string;
+  subscriberCount: number;
+  totalViews: number;
+  videoCount: number;
+  videosPerMonth: number;
+  viewsPerMonth: number;
+  outlierRatio: number;
+  topVideos: NicheChannelTopVideo[];
+  tags: ('outlier' | 'novo' | 'tracao')[];
+  favorite: boolean;
+  addedAt: string;
+  updatedAt: string;
+}
+
 interface NicheStorage {
   trackedRss: TrackedRssChannel[];
   savedIdeas: SavedNicheIdea[];
+  catalog: NicheChannelCard[];
 }
 
 export function parseIsoDurationToSec(iso: string | undefined): number | undefined {
@@ -157,16 +186,17 @@ export class NicheService {
 
   private readStorage(): NicheStorage {
     if (!fs.existsSync(this.filePath)) {
-      return { trackedRss: [], savedIdeas: [] };
+      return { trackedRss: [], savedIdeas: [], catalog: [] };
     }
     try {
       const data = JSON.parse(fs.readFileSync(this.filePath, 'utf-8')) as Partial<NicheStorage>;
       return {
         trackedRss: data.trackedRss || [],
         savedIdeas: data.savedIdeas || [],
+        catalog: data.catalog || [],
       };
     } catch {
-      return { trackedRss: [], savedIdeas: [] };
+      return { trackedRss: [], savedIdeas: [], catalog: [] };
     }
   }
 
@@ -363,5 +393,138 @@ export class NicheService {
     data.savedIdeas = data.savedIdeas.filter((i) => i.id !== id);
     this.writeStorage(data);
     return data.savedIdeas;
+  }
+
+  listCatalog(): NicheChannelCard[] {
+    return this.readStorage().catalog;
+  }
+
+  toggleFavoriteChannel(channelId: string): NicheChannelCard[] {
+    const data = this.readStorage();
+    data.catalog = data.catalog.map((c) => (c.channelId === channelId ? { ...c, favorite: !c.favorite } : c));
+    this.writeStorage(data);
+    return data.catalog;
+  }
+
+  removeCatalogChannel(channelId: string): NicheChannelCard[] {
+    const data = this.readStorage();
+    data.catalog = data.catalog.filter((c) => c.channelId !== channelId);
+    this.writeStorage(data);
+    return data.catalog;
+  }
+
+  importCatalog(channels: NicheChannelCard[]): NicheChannelCard[] {
+    const data = this.readStorage();
+    const map = new Map(data.catalog.map((c) => [c.channelId, c]));
+    for (const ch of channels) {
+      if (!ch?.channelId) continue;
+      map.set(ch.channelId, { ...map.get(ch.channelId), ...ch });
+    }
+    data.catalog = Array.from(map.values()).sort((a, b) => b.outlierRatio - a.outlierRatio);
+    this.writeStorage(data);
+    return data.catalog;
+  }
+
+  /**
+   * Descobre canais via YouTube Data API v3 (BYOK), agrega até 3 vídeos de destaque por canal,
+   * calcula métricas (idade, vid/mês, views/mês, outlier ratio) e persiste no catálogo local.
+   */
+  async discoverChannels(params: NicheSearchParams, apiKey: string, defaultRpmUsd: number): Promise<NicheChannelCard[]> {
+    const videos = await this.searchYouTubeOutliers(params, apiKey, defaultRpmUsd);
+    if (videos.length === 0) return this.listCatalog();
+
+    const byChannel = new Map<string, OutlierVideoResult[]>();
+    for (const v of videos) {
+      const arr = byChannel.get(v.channelId) || [];
+      arr.push(v);
+      byChannel.set(v.channelId, arr);
+    }
+
+    const channelIds = Array.from(byChannel.keys());
+    const chUrl = new URL('https://www.googleapis.com/youtube/v3/channels');
+    chUrl.searchParams.set('part', 'snippet,statistics');
+    chUrl.searchParams.set('id', channelIds.join(','));
+    chUrl.searchParams.set('key', apiKey.trim());
+
+    const chRes = await fetch(chUrl.toString());
+    if (!chRes.ok) {
+      throw new Error(`Falha ao buscar metadados dos canais (${chRes.status}).`);
+    }
+    const chJson = (await chRes.json()) as {
+      items?: Array<{
+        id: string;
+        snippet?: {
+          title?: string;
+          publishedAt?: string;
+          defaultLanguage?: string;
+          thumbnails?: { default?: { url: string }; medium?: { url: string } };
+        };
+        statistics?: {
+          subscriberCount?: string;
+          viewCount?: string;
+          videoCount?: string;
+        };
+      }>;
+    };
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const data = this.readStorage();
+    const existingMap = new Map(data.catalog.map((c) => [c.channelId, c]));
+
+    for (const ch of chJson.items || []) {
+      const chVideos = (byChannel.get(ch.id) || []).sort((a, b) => b.viewCount - a.viewCount);
+      const subscriberCount = Number(ch.statistics?.subscriberCount || 0);
+      const totalViews = Number(ch.statistics?.viewCount || 0);
+      const videoCount = Math.max(1, Number(ch.statistics?.videoCount || chVideos.length || 1));
+      const publishedAt = ch.snippet?.publishedAt || nowIso;
+      const monthsActive = Math.max(1, (nowMs - (Date.parse(publishedAt) || nowMs)) / (30.4375 * 86_400_000));
+      const videosPerMonth = Number((videoCount / monthsActive).toFixed(2));
+      const viewsPerMonth = Math.round(totalViews / monthsActive);
+      const avgViewsPerVideo = Math.max(1, totalViews / videoCount);
+      const bestVideoViews = chVideos[0]?.viewCount || 0;
+      const outlierRatio = Number((bestVideoViews / avgViewsPerVideo).toFixed(2));
+
+      const tags: ('outlier' | 'novo' | 'tracao')[] = [];
+      if (outlierRatio >= 5 || (chVideos[0]?.outlierScore || 0) >= 5) tags.push('outlier');
+      if (monthsActive <= 12) tags.push('novo');
+      if (viewsPerMonth >= 100_000) tags.push('tracao');
+
+      const prev = existingMap.get(ch.id);
+      const mergedTop = [...chVideos.map((v) => ({
+        videoId: v.videoId,
+        title: v.title,
+        thumbnailUrl: v.thumbnailUrl,
+        viewCount: v.viewCount,
+        url: v.url,
+      })), ...(prev?.topVideos || [])]
+        .filter((v, idx, arr) => arr.findIndex((x) => x.videoId === v.videoId) === idx)
+        .sort((a, b) => b.viewCount - a.viewCount)
+        .slice(0, 3);
+
+      existingMap.set(ch.id, {
+        channelId: ch.id,
+        title: ch.snippet?.title || chVideos[0]?.channelTitle || ch.id,
+        avatarUrl: ch.snippet?.thumbnails?.medium?.url || ch.snippet?.thumbnails?.default?.url || '',
+        niche: params.query.trim() || prev?.niche || 'Geral',
+        language: params.relevanceLanguage || ch.snippet?.defaultLanguage || prev?.language || 'pt',
+        publishedAt,
+        subscriberCount,
+        totalViews,
+        videoCount,
+        videosPerMonth,
+        viewsPerMonth,
+        outlierRatio,
+        topVideos: mergedTop,
+        tags,
+        favorite: prev?.favorite || false,
+        addedAt: prev?.addedAt || nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    data.catalog = Array.from(existingMap.values()).sort((a, b) => b.outlierRatio - a.outlierRatio);
+    this.writeStorage(data);
+    return data.catalog;
   }
 }

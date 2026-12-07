@@ -1,26 +1,34 @@
 import React, { useEffect, useState } from 'react';
 import { ChannelRecord, ChannelVideo, ExportJob } from './types';
 import { NavSection, Sidebar } from './components/Sidebar';
+import { DashboardView } from './components/dashboard/DashboardView';
 import { ChannelsView } from './components/channels/ChannelsView';
 import { NicheFinderView } from './components/niche/NicheFinderView';
 import { StudioView } from './components/studio/StudioView';
+import { SrtSyncView } from './components/srt/SrtSyncView';
+import { SkillsLibraryView } from './components/skills/SkillsLibraryView';
 import { ExportQueueView } from './components/export/ExportQueueView';
 import { SettingsView } from './components/settings/SettingsView';
 import { isWebPreviewMode } from './lib/webFallback';
 
 export const App: React.FC = () => {
-  const [section, setSection] = useState<NavSection>('channels');
+  const [section, setSection] = useState<NavSection>('dashboard');
+  const [channels, setChannels] = useState<ChannelRecord[]>([]);
+  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+  const [createChannelToken, setCreateChannelToken] = useState(0);
   const [activeStudioProjectId, setActiveStudioProjectId] = useState<string | null>(null);
   const [exportJobs, setExportJobs] = useState<ExportJob[]>([]);
   const [ffmpegAvailable, setFfmpegAvailable] = useState(false);
 
   const refreshSystem = async () => {
-    const [ff, jobs] = await Promise.all([
+    const [ff, jobs, ch] = await Promise.all([
       window.darkplanner.getFfmpegStatus(),
       window.darkplanner.listExportJobs(),
+      window.darkplanner.listChannels(),
     ]);
     setFfmpegAvailable(ff.available);
     setExportJobs(jobs);
+    setChannels(ch);
   };
 
   useEffect(() => {
@@ -43,6 +51,7 @@ export const App: React.FC = () => {
         studioProjectId: projectId,
         stage: video.stage === 'ideia' ? 'edicao' : video.stage,
       });
+      setChannels(await window.darkplanner.listChannels());
     }
     setActiveStudioProjectId(projectId);
     setSection('studio');
@@ -55,6 +64,16 @@ export const App: React.FC = () => {
       <Sidebar
         active={section}
         onSelect={setSection}
+        channels={channels}
+        selectedChannelId={selectedChannelId}
+        onSelectChannel={(id) => {
+          setSelectedChannelId(id);
+          setSection('channels');
+        }}
+        onQuickNewChannel={() => {
+          setSection('channels');
+          setCreateChannelToken((n) => n + 1);
+        }}
         runningExports={runningExports}
         ffmpegAvailable={ffmpegAvailable}
       />
@@ -62,12 +81,41 @@ export const App: React.FC = () => {
       <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
         {isWebPreviewMode() && (
           <div className="px-4 py-1.5 bg-amber-500/10 border-b border-amber-500/30 text-[11px] text-amber-200 shrink-0">
-            Modo Preview Web (navegador) — para acesso às pastas locais, FFmpeg e CapCut, use a janela do app desktop Electron aberta pelo <code className="font-mono">npm.cmd run dev</code>.
+            Modo Preview Web (navegador) — para acesso às pastas locais, FFmpeg, YouTube API e CapCut, use a janela do
+            app desktop Electron aberta pelo <code className="font-mono">npm.cmd run dev</code>.
           </div>
         )}
         <div className="flex-1 min-h-0 overflow-hidden">
-          {section === 'channels' && <ChannelsView onOpenInStudio={handleOpenInStudio} />}
+          {section === 'dashboard' && (
+            <DashboardView
+              channels={channels}
+              exportJobs={exportJobs}
+              ffmpegAvailable={ffmpegAvailable}
+              onNavigate={setSection}
+              onOpenChannel={(id) => {
+                setSelectedChannelId(id);
+                setSection('channels');
+              }}
+            />
+          )}
+          {section === 'channels' && (
+            <ChannelsView
+              onOpenInStudio={handleOpenInStudio}
+              initialSelectedId={selectedChannelId}
+              openCreateToken={createChannelToken}
+              onChannelsChanged={async () => setChannels(await window.darkplanner.listChannels())}
+            />
+          )}
           {section === 'niche' && <NicheFinderView onGoToSettings={() => setSection('settings')} />}
+          {section === 'srt' && (
+            <SrtSyncView
+              onProjectCreated={(projectId) => {
+                setActiveStudioProjectId(projectId);
+                setSection('studio');
+              }}
+            />
+          )}
+          {section === 'skills' && <SkillsLibraryView />}
           {section === 'studio' && (
             <StudioView
               initialProjectId={activeStudioProjectId}

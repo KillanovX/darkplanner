@@ -30,6 +30,18 @@ const api = {
   listSavedIdeas: () => ipcRenderer.invoke('niche:ideas-list'),
   saveNicheIdea: (idea: unknown) => ipcRenderer.invoke('niche:ideas-save', idea),
   deleteNicheIdea: (id: string) => ipcRenderer.invoke('niche:ideas-delete', id),
+  listNicheCatalog: () => ipcRenderer.invoke('niche:catalog-list'),
+  discoverNicheChannels: (params: unknown) => ipcRenderer.invoke('niche:catalog-discover', params),
+  toggleFavoriteNicheChannel: (channelId: string) => ipcRenderer.invoke('niche:catalog-favorite', channelId),
+  removeNicheCatalogChannel: (channelId: string) => ipcRenderer.invoke('niche:catalog-remove', channelId),
+  importNicheCatalog: (channels: unknown[]) => ipcRenderer.invoke('niche:catalog-import', channels),
+
+  // Biblioteca de Skills
+  listSkills: () => ipcRenderer.invoke('skills:list'),
+  createSkill: (input: unknown) => ipcRenderer.invoke('skills:create', input),
+  toggleFavoriteSkill: (id: string) => ipcRenderer.invoke('skills:favorite', id),
+  incrementSkillCopy: (id: string) => ipcRenderer.invoke('skills:copy', id),
+  deleteSkill: (id: string) => ipcRenderer.invoke('skills:delete', id),
 
   // Bloco B: Studio
   listStudioProjects: () => ipcRenderer.invoke('studio:list'),

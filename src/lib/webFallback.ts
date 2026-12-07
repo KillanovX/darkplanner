@@ -2,7 +2,9 @@ import {
   AppSettings,
   ChannelRecord,
   DarkPlannerAPI,
+  NicheChannelCard,
   SavedNicheIdea,
+  SkillRecord,
   StudioProject,
   StudioSnapshot,
   TrackedRssChannel,
@@ -13,6 +15,8 @@ const KEYS = {
   channels: 'dp3_channels',
   rss: 'dp3_rss',
   ideas: 'dp3_ideas',
+  catalog: 'dp3_catalog',
+  skills: 'dp3_skills',
   projects: 'dp3_projects',
 };
 
@@ -171,6 +175,64 @@ export function installWebFallbackIfNeeded(): void {
     deleteNicheIdea: async (id) => {
       const list = readJson<SavedNicheIdea[]>(KEYS.ideas, []).filter((i) => i.id !== id);
       writeJson(KEYS.ideas, list);
+      return list;
+    },
+    listNicheCatalog: async () => readJson<NicheChannelCard[]>(KEYS.catalog, []),
+    discoverNicheChannels: async () => {
+      throw new Error('Descoberta via YouTube API requer abrir o app desktop Electron (npm.cmd run dev).');
+    },
+    toggleFavoriteNicheChannel: async (channelId) => {
+      const list = readJson<NicheChannelCard[]>(KEYS.catalog, []).map((c) =>
+        c.channelId === channelId ? { ...c, favorite: !c.favorite } : c
+      );
+      writeJson(KEYS.catalog, list);
+      return list;
+    },
+    removeNicheCatalogChannel: async (channelId) => {
+      const list = readJson<NicheChannelCard[]>(KEYS.catalog, []).filter((c) => c.channelId !== channelId);
+      writeJson(KEYS.catalog, list);
+      return list;
+    },
+    importNicheCatalog: async (channels) => {
+      writeJson(KEYS.catalog, channels);
+      return channels;
+    },
+
+    listSkills: async () => readJson<SkillRecord[]>(KEYS.skills, []),
+    createSkill: async (input) => {
+      const list = readJson<SkillRecord[]>(KEYS.skills, []);
+      list.unshift({
+        id: crypto.randomUUID(),
+        title: input.title,
+        category: input.category,
+        badge: (input.badge || input.category).toUpperCase().slice(0, 14),
+        description: input.description,
+        content: input.content,
+        favorite: false,
+        copyCount: 0,
+        builtIn: false,
+        createdAt: new Date().toISOString(),
+      });
+      writeJson(KEYS.skills, list);
+      return list;
+    },
+    toggleFavoriteSkill: async (id) => {
+      const list = readJson<SkillRecord[]>(KEYS.skills, []).map((s) =>
+        s.id === id ? { ...s, favorite: !s.favorite } : s
+      );
+      writeJson(KEYS.skills, list);
+      return list;
+    },
+    incrementSkillCopy: async (id) => {
+      const list = readJson<SkillRecord[]>(KEYS.skills, []).map((s) =>
+        s.id === id ? { ...s, copyCount: s.copyCount + 1 } : s
+      );
+      writeJson(KEYS.skills, list);
+      return list;
+    },
+    deleteSkill: async (id) => {
+      const list = readJson<SkillRecord[]>(KEYS.skills, []).filter((s) => s.id !== id);
+      writeJson(KEYS.skills, list);
       return list;
     },
 

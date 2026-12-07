@@ -4,6 +4,9 @@ import { MaterialIcon } from '../MaterialIcon';
 
 interface ChannelsViewProps {
   onOpenInStudio: (channel: ChannelRecord, video: ChannelVideo) => void;
+  initialSelectedId?: string | null;
+  openCreateToken?: number;
+  onChannelsChanged?: () => void;
 }
 
 const STAGES: { id: VideoStage; label: string; color: string }[] = [
@@ -15,9 +18,14 @@ const STAGES: { id: VideoStage; label: string; color: string }[] = [
   { id: 'exportado', label: 'Exportado', color: 'bg-emerald-500/15 text-emerald-300' },
 ];
 
-export const ChannelsView: React.FC<ChannelsViewProps> = ({ onOpenInStudio }) => {
+export const ChannelsView: React.FC<ChannelsViewProps> = ({
+  onOpenInStudio,
+  initialSelectedId,
+  openCreateToken,
+  onChannelsChanged,
+}) => {
   const [channels, setChannels] = useState<ChannelRecord[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId || null);
   const [showCreate, setShowCreate] = useState(false);
   const [showBatch, setShowBatch] = useState(false);
   const [showStyle, setShowStyle] = useState(false);
@@ -35,12 +43,21 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({ onOpenInStudio }) =>
   const load = async () => {
     const list = await window.darkplanner.listChannels();
     setChannels(list);
-    if (!selectedId && list.length > 0) setSelectedId(list[0].id);
+    if (!selectedId && list.length > 0) setSelectedId(initialSelectedId || list[0].id);
+    onChannelsChanged?.();
   };
 
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (initialSelectedId) setSelectedId(initialSelectedId);
+  }, [initialSelectedId]);
+
+  useEffect(() => {
+    if (openCreateToken && openCreateToken > 0) setShowCreate(true);
+  }, [openCreateToken]);
 
   const selected = channels.find((c) => c.id === selectedId) || null;
 
