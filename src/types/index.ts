@@ -1,0 +1,263 @@
+export type VideoStage = 'ideia' | 'roteiro' | 'narracao' | 'midia' | 'edicao' | 'exportado';
+
+export interface ChannelEditStyle {
+  aspectRatio: '16:9' | '9:16';
+  fps: 24 | 30 | 60;
+  kenBurnsIntensity: 'suave' | 'medio' | 'intenso';
+  defaultTransition: 'none' | 'fade' | 'dissolve' | 'wipe';
+  highlightPreset: string;
+  fontFamily: string;
+  accentColor: string;
+  notes: string;
+}
+
+export interface ChannelVideo {
+  id: string;
+  slug: string;
+  order: number;
+  title: string;
+  stage: VideoStage;
+  folderPath: string;
+  studioProjectId?: string;
+  scriptPath?: string;
+  narrationPath?: string;
+  exportPath?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChannelRecord {
+  id: string;
+  name: string;
+  niche: string;
+  language: string;
+  folderPath: string;
+  editStyle: ChannelEditStyle;
+  videos: ChannelVideo[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ─── Niche Finder ────────────────────────────────────────────────────────────
+
+export interface NicheSearchParams {
+  query: string;
+  regionCode?: string;
+  relevanceLanguage?: string;
+  publishedAfterDays?: 7 | 30 | 90 | 365;
+  videoDuration?: 'any' | 'short' | 'medium' | 'long';
+  maxResults?: number;
+}
+
+export interface OutlierVideoResult {
+  videoId: string;
+  title: string;
+  channelId: string;
+  channelTitle: string;
+  thumbnailUrl: string;
+  publishedAt: string;
+  viewCount: number;
+  likeCount: number;
+  commentCount: number;
+  subscriberCount: number;
+  outlierScore: number; // views / max(subscribers, 100)
+  viewsPerHour: number;
+  engagementRate: number;
+  estimatedRpmUsd: number;
+  estimatedRevenueUsd: number;
+  durationSec?: number;
+  url: string;
+}
+
+export interface TrackedRssChannel {
+  channelId: string;
+  name: string;
+  niche: string;
+  addedAt: string;
+}
+
+export interface RssFeedVideo {
+  videoId: string;
+  title: string;
+  channelId: string;
+  channelTitle: string;
+  publishedAt: string;
+  url: string;
+  thumbnailUrl: string;
+}
+
+export interface SavedNicheIdea {
+  id: string;
+  niche: string;
+  subniche: string;
+  titleIdea: string;
+  referenceUrl?: string;
+  outlierScore?: number;
+  estimatedRpmUsd?: number;
+  notes: string;
+  createdAt: string;
+}
+
+// ─── Studio Visual ───────────────────────────────────────────────────────────
+
+export type TrackKind = 'video' | 'text' | 'narration' | 'music';
+export type KenBurnsMode = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
+export type TransitionKind = 'none' | 'fade' | 'dissolve' | 'wipe';
+
+export interface StudioClip {
+  id: string;
+  track: TrackKind;
+  name: string;
+  startSec: number;
+  durationSec: number;
+  sourcePath?: string;
+  mediaKind?: 'image' | 'video' | 'audio' | 'text';
+  trimStartSec?: number;
+  volume?: number; // 0..2
+  kenBurns?: KenBurnsMode;
+  transitionIn?: TransitionKind;
+  transitionDurationSec?: number;
+  // Texto / Destaque
+  text?: string;
+  textPreset?: 'editorial' | 'impacto' | 'citacao' | 'selo' | 'lower-third';
+  fontSize?: number;
+  textColor?: string;
+  bgColor?: string;
+  positionY?: number; // 0..100 (%)
+}
+
+export interface StudioProjectSummary {
+  id: string;
+  name: string;
+  channelId?: string;
+  videoSlug?: string;
+  aspectRatio: '16:9' | '9:16';
+  fps: 24 | 30 | 60;
+  durationSec: number;
+  clipCount: number;
+  updatedAt: string;
+}
+
+export interface StudioProject extends StudioProjectSummary {
+  width: number;
+  height: number;
+  clips: StudioClip[];
+  createdAt: string;
+}
+
+export interface StudioSnapshot {
+  id: string;
+  label: string;
+  createdAt: string;
+  clipCount: number;
+}
+
+// ─── Export Queue ────────────────────────────────────────────────────────────
+
+export type ExportFormat = 'mp4' | 'capcut';
+export type ExportStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
+
+export interface ExportJob {
+  id: string;
+  projectId: string;
+  projectName: string;
+  format: ExportFormat;
+  outputPath: string;
+  status: ExportStatus;
+  progress: number; // 0..100
+  message?: string;
+  error?: string;
+  createdAt: string;
+  finishedAt?: string;
+}
+
+// ─── Settings & Environment ──────────────────────────────────────────────────
+
+export interface AppSettings {
+  workspaceRoot: string;
+  youtubeApiKey: string;
+  capcutDraftsDir: string;
+  defaultRpmUsd: number;
+  ffmpegCustomPath: string;
+}
+
+export interface FfmpegStatus {
+  available: boolean;
+  ffmpegPath: string | null;
+  ffprobePath: string | null;
+  version: string | null;
+}
+
+// ─── Electron Bridge ─────────────────────────────────────────────────────────
+
+export interface DarkPlannerAPI {
+  // System & Settings
+  getSettings: () => Promise<AppSettings>;
+  saveSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
+  getFfmpegStatus: () => Promise<FfmpegStatus>;
+  selectFolder: (title?: string) => Promise<string | null>;
+  selectFiles: (filters?: { name: string; extensions: string[] }[]) => Promise<string[]>;
+  openPath: (targetPath: string) => Promise<void>;
+  openExternal: (url: string) => Promise<void>;
+  mediaToUrl: (filePath: string) => string;
+
+  // Bloco A: Channels
+  listChannels: () => Promise<ChannelRecord[]>;
+  createChannel: (input: {
+    name: string;
+    niche: string;
+    language?: string;
+    folderPath?: string;
+    aspectRatio?: '16:9' | '9:16';
+  }) => Promise<ChannelRecord>;
+  deleteChannel: (channelId: string) => Promise<void>;
+  addVideosBatch: (channelId: string, titles: string[]) => Promise<ChannelRecord>;
+  updateVideo: (
+    channelId: string,
+    videoId: string,
+    patch: Partial<Pick<ChannelVideo, 'title' | 'stage' | 'notes' | 'studioProjectId' | 'scriptPath' | 'narrationPath' | 'exportPath'>>
+  ) => Promise<ChannelRecord>;
+  updateChannelEditStyle: (channelId: string, patch: Partial<ChannelEditStyle>) => Promise<ChannelRecord>;
+
+  // Niche Finder
+  searchYouTubeOutliers: (params: NicheSearchParams) => Promise<OutlierVideoResult[]>;
+  listTrackedRss: () => Promise<TrackedRssChannel[]>;
+  addTrackedRss: (input: { channelIdOrUrl: string; name: string; niche: string }) => Promise<TrackedRssChannel[]>;
+  removeTrackedRss: (channelId: string) => Promise<TrackedRssChannel[]>;
+  fetchRssVideos: (channelId: string) => Promise<RssFeedVideo[]>;
+  listSavedIdeas: () => Promise<SavedNicheIdea[]>;
+  saveNicheIdea: (idea: Omit<SavedNicheIdea, 'id' | 'createdAt'>) => Promise<SavedNicheIdea[]>;
+  deleteNicheIdea: (id: string) => Promise<SavedNicheIdea[]>;
+
+  // Bloco B: Studio
+  listStudioProjects: () => Promise<StudioProjectSummary[]>;
+  createStudioProject: (input: {
+    name: string;
+    aspectRatio?: '16:9' | '9:16';
+    fps?: 24 | 30 | 60;
+    channelId?: string;
+    videoSlug?: string;
+  }) => Promise<StudioProject>;
+  getStudioProject: (projectId: string) => Promise<StudioProject>;
+  saveStudioProject: (project: StudioProject) => Promise<StudioProject>;
+  deleteStudioProject: (projectId: string) => Promise<void>;
+  probeMedia: (filePath: string) => Promise<{ durationSec: number; width?: number; height?: number; mediaKind: 'image' | 'video' | 'audio' }>;
+  createStudioSnapshot: (projectId: string, label: string) => Promise<StudioSnapshot[]>;
+  listStudioSnapshots: (projectId: string) => Promise<StudioSnapshot[]>;
+  restoreStudioSnapshot: (projectId: string, snapshotId: string) => Promise<StudioProject>;
+
+  // Export Queue
+  listExportJobs: () => Promise<ExportJob[]>;
+  exportMp4: (projectId: string, outputPath?: string) => Promise<ExportJob>;
+  exportCapCut: (projectId: string, targetDir?: string) => Promise<ExportJob>;
+  cancelExportJob: (jobId: string) => Promise<void>;
+  clearDoneExports: () => Promise<ExportJob[]>;
+  onExportUpdate: (cb: (jobs: ExportJob[]) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    darkplanner: DarkPlannerAPI;
+  }
+}

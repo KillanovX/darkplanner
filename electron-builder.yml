@@ -1,0 +1,23 @@
+appId: com.darkplanner.studio
+productName: Dark Planner
+copyright: Copyright © 2026 KillanovX
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+publish:
+  provider: github
+  owner: KillanovX
+  repo: darkplanner
