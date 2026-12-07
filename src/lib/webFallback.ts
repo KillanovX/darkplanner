@@ -2,13 +2,18 @@ import {
   AppSettings,
   ChannelRecord,
   DarkPlannerAPI,
+  FavoriteVideoRecord,
   NicheChannelCard,
+  NicheSearchParams,
+  OutlierVideoResult,
   SavedNicheIdea,
   SkillRecord,
   StudioProject,
   StudioSnapshot,
   TrackedRssChannel,
 } from '../types';
+import { classifyChannelTags } from './nicheClassifier';
+import { buildDemoNicheCatalog } from './nicheSeed';
 
 const KEYS = {
   settings: 'dp3_settings',
@@ -16,9 +21,157 @@ const KEYS = {
   rss: 'dp3_rss',
   ideas: 'dp3_ideas',
   catalog: 'dp3_catalog',
+  favVideos: 'dp3_fav_videos',
+  demoDismissed: 'dp3_demo_dismissed',
   skills: 'dp3_skills',
   projects: 'dp3_projects',
 };
+
+function normalizeWebChannel(ch: Partial<NicheChannelCard> & { channelId: string }): NicheChannelCard {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const publishedAt = ch.publishedAt || nowIso;
+  const daysActive = Math.max(1, (nowMs - (Date.parse(publishedAt) || nowMs)) / 86_400_000);
+  const totalViews = Number(ch.totalViews || 0);
+  const videoCount = Math.max(1, Number(ch.videoCount || 1));
+  const topVideos = ch.topVideos || [];
+  const bestVideoViews = topVideos.reduce((m, v) => Math.max(m, v.viewCount || 0), 0);
+  const monetized = Boolean(ch.monetized);
+  const { tags, outlierRatio } = classifyChannelTags({
+    daysActive,
+    totalViews,
+    videoCount,
+    bestVideoViews,
+    monetized,
+  });
+
+  return {
+    channelId: ch.channelId,
+    title: ch.title || ch.channelId,
+    avatarUrl: ch.avatarUrl || '',
+    category: ch.category || 'Documentary',
+    niche: ch.niche || 'Geral',
+    language: ch.language || 'pt',
+    publishedAt,
+    subscriberCount: Number(ch.subscriberCount || 0),
+    totalViews,
+    videoCount,
+    videosPerMonth: Number(ch.videosPerMonth || 0),
+    viewsPerMonth: Number(ch.viewsPerMonth || 0),
+    outlierRatio: bestVideoViews > 0 ? outlierRatio : Number(ch.outlierRatio || 0),
+    monetized,
+    facelessPct: typeof ch.facelessPct === 'number' ? ch.facelessPct : 75,
+    isDemo: ch.isDemo,
+    topVideos,
+    tags,
+    favorite: Boolean(ch.favorite),
+    addedAt: ch.addedAt || nowIso,
+    updatedAt: ch.updatedAt || nowIso,
+  };
+}
+
+function readWebCatalog(): NicheChannelCard[] {
+  const raw = localStorage.getItem(KEYS.catalog);
+  if (raw === null && localStorage.getItem(KEYS.demoDismissed) !== '1') {
+    const seed = buildDemoNicheCatalog();
+    writeJson(KEYS.catalog, seed);
+    return seed;
+  }
+  const parsed = readJson<NicheChannelCard[]>(KEYS.catalog, []);
+  return parsed.filter((c) => Boolean(c?.channelId)).map(normalizeWebChannel);
+}
+
+async function fetchYouTubeOutliersWeb(
+  params: NicheSearchParams,
+  apiKey: string,
+  defaultRpmUsd: number
+): Promise<OutlierVideoResult[]> {
+  const key = apiKey.trim();
+  if (!key) {
+    throw new Error('Configure sua chave gratuita da YouTube Data API v3 em Configurações para descobrir canais reais.');
+  }
+  const query = params.query.trim();
+  if (!query) throw new Error('Informe um termo ou subnicho para pesquisar.');
+
+  const days = params.publishedAfterDays ?? 30;
+  const publishedAfter = new Date(Date.now() - days * 86_400_000).toISOString();
+  const maxResults = Math.min(Math.max(params.maxResults ?? 20, 5), 30);
+
+  const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
+  searchUrl.searchParams.set('part', 'snippet');
+  searchUrl.searchParams.set('type', 'video');
+  searchUrl.searchParams.set('order', 'viewCount');
+  searchUrl.searchParams.set('q', query);
+  searchUrl.searchParams.set('publishedAfter', publishedAfter);
+  searchUrl.searchParams.set('maxResults', String(maxResults));
+  searchUrl.searchParams.set('key', key);
+  if (params.regionCode) searchUrl.searchParams.set('regionCode', params.regionCode);
+  if (params.relevanceLanguage) searchUrl.searchParams.set('relevanceLanguage', params.relevanceLanguage.split('-')[0]);
+  if (params.videoDuration && params.videoDuration !== 'any') {
+    searchUrl.searchParams.set('videoDuration', params.videoDuration);
+  }
+
+  const searchRes = await fetch(searchUrl.toString());
+  if (!searchRes.ok) {
+    throw new Error(`YouTube API (${searchRes.status}): ${(await searchRes.text()).slice(0, 220)}`);
+  }
+  const searchJson = (await searchRes.json()) as {
+    items?: Array<{ id?: { videoId?: string } }>;
+  };
+  const videoIds = (searchJson.items || []).map((i) => i.id?.videoId).filter((id): id is string => Boolean(id));
+  if (videoIds.length === 0) return [];
+
+  const videosUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
+  videosUrl.searchParams.set('part', 'snippet,statistics');
+  videosUrl.searchParams.set('id', videoIds.join(','));
+  videosUrl.searchParams.set('key', key);
+  const videosRes = await fetch(videosUrl.toString());
+  if (!videosRes.ok) throw new Error(`Falha ao buscar vídeos (${videosRes.status}).`);
+
+  const videosJson = (await videosRes.json()) as {
+    items?: Array<{
+      id: string;
+      snippet: {
+        title: string;
+        channelId: string;
+        channelTitle: string;
+        publishedAt: string;
+        thumbnails?: { high?: { url: string }; medium?: { url: string } };
+      };
+      statistics?: { viewCount?: string; likeCount?: string; commentCount?: string };
+    }>;
+  };
+  const items = videosJson.items || [];
+  const nowMs = Date.now();
+
+  return items.map((v) => {
+    const viewCount = Number(v.statistics?.viewCount || 0);
+    const likeCount = Number(v.statistics?.likeCount || 0);
+    const commentCount = Number(v.statistics?.commentCount || 0);
+    const hours = Math.max((nowMs - (Date.parse(v.snippet.publishedAt) || nowMs)) / 3_600_000, 1);
+    return {
+      videoId: v.id,
+      title: v.snippet.title,
+      channelId: v.snippet.channelId,
+      channelTitle: v.snippet.channelTitle,
+      thumbnailUrl:
+        v.snippet.thumbnails?.high?.url ||
+        v.snippet.thumbnails?.medium?.url ||
+        `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+      publishedAt: v.snippet.publishedAt,
+      viewCount,
+      likeCount,
+      commentCount,
+      subscriberCount: 0,
+      outlierScore: Number((viewCount / 1000).toFixed(2)),
+      viewsPerHour: Math.round(viewCount / hours),
+      engagementRate: viewCount > 0 ? Number((((likeCount + commentCount) / viewCount) * 100).toFixed(2)) : 0,
+      estimatedRpmUsd: defaultRpmUsd,
+      estimatedRevenueUsd: Number(((viewCount / 1000) * defaultRpmUsd).toFixed(2)),
+      url: `https://www.youtube.com/watch?v=${v.id}`,
+    };
+  });
+}
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -162,8 +315,9 @@ export function installWebFallbackIfNeeded(): void {
       localStorage.setItem(`dp3_script_${videoId}`, content);
     },
 
-    searchYouTubeOutliers: async () => {
-      throw new Error('Busca YouTube API requer abrir o app pela janela do Electron (npm run dev).');
+    searchYouTubeOutliers: async (params) => {
+      const cfg = { ...defaultSettings, ...readJson<Partial<AppSettings>>(KEYS.settings, {}) };
+      return fetchYouTubeOutliersWeb(params, cfg.youtubeApiKey, cfg.defaultRpmUsd);
     },
     listTrackedRss: async () => readJson<TrackedRssChannel[]>(KEYS.rss, []),
     addTrackedRss: async (input) => {
@@ -197,25 +351,146 @@ export function installWebFallbackIfNeeded(): void {
       writeJson(KEYS.ideas, list);
       return list;
     },
-    listNicheCatalog: async () => readJson<NicheChannelCard[]>(KEYS.catalog, []),
-    discoverNicheChannels: async () => {
-      throw new Error('Descoberta via YouTube API requer abrir o app desktop Electron (npm.cmd run dev).');
+    listNicheCatalog: async () => readWebCatalog(),
+    discoverNicheChannels: async (params) => {
+      const cfg = { ...defaultSettings, ...readJson<Partial<AppSettings>>(KEYS.settings, {}) };
+      const videos = await fetchYouTubeOutliersWeb(params, cfg.youtubeApiKey, cfg.defaultRpmUsd);
+      if (videos.length === 0) return readWebCatalog();
+
+      const byChannel = new Map<string, OutlierVideoResult[]>();
+      for (const v of videos) {
+        const arr = byChannel.get(v.channelId) || [];
+        arr.push(v);
+        byChannel.set(v.channelId, arr);
+      }
+
+      const chUrl = new URL('https://www.googleapis.com/youtube/v3/channels');
+      chUrl.searchParams.set('part', 'snippet,statistics');
+      chUrl.searchParams.set('id', Array.from(byChannel.keys()).join(','));
+      chUrl.searchParams.set('key', cfg.youtubeApiKey.trim());
+      const chRes = await fetch(chUrl.toString());
+      if (!chRes.ok) throw new Error(`Falha ao consultar canais na YouTube API (${chRes.status}).`);
+      const chJson = (await chRes.json()) as {
+        items?: Array<{
+          id: string;
+          snippet?: {
+            title?: string;
+            publishedAt?: string;
+            defaultLanguage?: string;
+            thumbnails?: { default?: { url: string }; medium?: { url: string } };
+          };
+          statistics?: { subscriberCount?: string; viewCount?: string; videoCount?: string };
+        }>;
+      };
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const map = new Map(readWebCatalog().map((c) => [c.channelId, c]));
+
+      for (const ch of chJson.items || []) {
+        const chVideos = (byChannel.get(ch.id) || []).sort((a, b) => b.viewCount - a.viewCount);
+        const subscriberCount = Number(ch.statistics?.subscriberCount || 0);
+        const totalViews = Number(ch.statistics?.viewCount || 0);
+        const videoCount = Math.max(1, Number(ch.statistics?.videoCount || chVideos.length || 1));
+        const publishedAt = ch.snippet?.publishedAt || nowIso;
+        const daysActive = Math.max(1, (nowMs - (Date.parse(publishedAt) || nowMs)) / 86_400_000);
+        const monthsActive = Math.max(1, daysActive / 30.4375);
+        const bestVideoViews = chVideos[0]?.viewCount || 0;
+        const prev = map.get(ch.id);
+        const monetized = prev?.monetized ?? false;
+        const { tags, outlierRatio } = classifyChannelTags({
+          daysActive,
+          totalViews,
+          videoCount,
+          bestVideoViews,
+          monetized,
+        });
+
+        const mergedTop = [
+          ...chVideos.map((v) => ({
+            videoId: v.videoId,
+            title: v.title,
+            thumbnailUrl: v.thumbnailUrl,
+            viewCount: v.viewCount,
+            url: v.url,
+          })),
+          ...(prev?.topVideos || []),
+        ]
+          .filter((v, idx, arr) => arr.findIndex((x) => x.videoId === v.videoId) === idx)
+          .sort((a, b) => b.viewCount - a.viewCount)
+          .slice(0, 3);
+
+        map.set(ch.id, {
+          channelId: ch.id,
+          title: ch.snippet?.title || chVideos[0]?.channelTitle || ch.id,
+          avatarUrl: ch.snippet?.thumbnails?.medium?.url || ch.snippet?.thumbnails?.default?.url || '',
+          category: prev?.category || 'Documentary',
+          niche: params.query.trim() || prev?.niche || 'Geral',
+          language: params.relevanceLanguage || ch.snippet?.defaultLanguage || prev?.language || 'pt',
+          publishedAt,
+          subscriberCount,
+          totalViews,
+          videoCount,
+          videosPerMonth: Number((videoCount / monthsActive).toFixed(1)),
+          viewsPerMonth: Math.round(totalViews / monthsActive),
+          outlierRatio,
+          monetized,
+          facelessPct: prev?.facelessPct ?? 75,
+          isDemo: false,
+          topVideos: mergedTop,
+          tags,
+          favorite: prev?.favorite || false,
+          addedAt: prev?.addedAt || nowIso,
+          updatedAt: nowIso,
+        });
+      }
+
+      const next = Array.from(map.values()).sort((a, b) => b.outlierRatio - a.outlierRatio);
+      writeJson(KEYS.catalog, next);
+      return next;
     },
     toggleFavoriteNicheChannel: async (channelId) => {
-      const list = readJson<NicheChannelCard[]>(KEYS.catalog, []).map((c) =>
-        c.channelId === channelId ? { ...c, favorite: !c.favorite } : c
+      const list = readWebCatalog().map((c) => (c.channelId === channelId ? { ...c, favorite: !c.favorite } : c));
+      writeJson(KEYS.catalog, list);
+      return list;
+    },
+    toggleMonetizedNicheChannel: async (channelId) => {
+      const list = readWebCatalog().map((c) =>
+        c.channelId === channelId ? normalizeWebChannel({ ...c, monetized: !c.monetized }) : c
       );
       writeJson(KEYS.catalog, list);
       return list;
     },
     removeNicheCatalogChannel: async (channelId) => {
-      const list = readJson<NicheChannelCard[]>(KEYS.catalog, []).filter((c) => c.channelId !== channelId);
+      const list = readWebCatalog().filter((c) => c.channelId !== channelId);
+      writeJson(KEYS.catalog, list);
+      return list;
+    },
+    clearDemoNicheCatalog: async () => {
+      localStorage.setItem(KEYS.demoDismissed, '1');
+      const list = readWebCatalog().filter((c) => !c.isDemo);
       writeJson(KEYS.catalog, list);
       return list;
     },
     importNicheCatalog: async (channels) => {
-      writeJson(KEYS.catalog, channels);
-      return channels;
+      const map = new Map(readWebCatalog().map((c) => [c.channelId, c]));
+      for (const ch of channels) {
+        if (!ch?.channelId) continue;
+        map.set(ch.channelId, normalizeWebChannel({ ...map.get(ch.channelId), ...ch }));
+      }
+      const next = Array.from(map.values()).sort((a, b) => b.outlierRatio - a.outlierRatio);
+      writeJson(KEYS.catalog, next);
+      return next;
+    },
+    listFavoriteVideos: async () => readJson<FavoriteVideoRecord[]>(KEYS.favVideos, []),
+    toggleFavoriteVideo: async (video) => {
+      const list = readJson<FavoriteVideoRecord[]>(KEYS.favVideos, []);
+      const exists = list.some((v) => v.videoId === video.videoId);
+      const next = exists
+        ? list.filter((v) => v.videoId !== video.videoId)
+        : [{ ...video, savedAt: new Date().toISOString() }, ...list];
+      writeJson(KEYS.favVideos, next);
+      return next;
     },
 
     listSkills: async () => readJson<SkillRecord[]>(KEYS.skills, []),

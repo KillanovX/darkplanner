@@ -146,8 +146,8 @@ export type NicheTag =
   | 'alta_tracao'
   | 'potencial'
   | 'tracao'
-  | 'idade_3_6m'
-  | 'idade_6_12m'
+  | 'monetizado_3_6m'
+  | 'monetizado_6_12m'
   | 'outlier'
   | 'novo';
 
@@ -155,6 +155,7 @@ export interface NicheChannelCard {
   channelId: string;
   title: string;
   avatarUrl: string;
+  category: string;
   niche: string;
   language: string;
   publishedAt: string;
@@ -164,11 +165,26 @@ export interface NicheChannelCard {
   videosPerMonth: number;
   viewsPerMonth: number;
   outlierRatio: number;
+  monetized: boolean;
+  facelessPct: number;
+  isDemo?: boolean;
   topVideos: NicheChannelTopVideo[];
   tags: NicheTag[];
   favorite: boolean;
   addedAt: string;
   updatedAt: string;
+}
+
+export interface FavoriteVideoRecord {
+  videoId: string;
+  title: string;
+  thumbnailUrl: string;
+  viewCount: number;
+  url: string;
+  channelId: string;
+  channelTitle: string;
+  niche: string;
+  savedAt: string;
 }
 
 export interface SkillRecord {
@@ -355,8 +371,12 @@ export interface DarkPlannerAPI {
   listNicheCatalog: () => Promise<NicheChannelCard[]>;
   discoverNicheChannels: (params: NicheSearchParams) => Promise<NicheChannelCard[]>;
   toggleFavoriteNicheChannel: (channelId: string) => Promise<NicheChannelCard[]>;
+  toggleMonetizedNicheChannel: (channelId: string) => Promise<NicheChannelCard[]>;
   removeNicheCatalogChannel: (channelId: string) => Promise<NicheChannelCard[]>;
+  clearDemoNicheCatalog: () => Promise<NicheChannelCard[]>;
   importNicheCatalog: (channels: NicheChannelCard[]) => Promise<NicheChannelCard[]>;
+  listFavoriteVideos: () => Promise<FavoriteVideoRecord[]>;
+  toggleFavoriteVideo: (video: Omit<FavoriteVideoRecord, 'savedAt'>) => Promise<FavoriteVideoRecord[]>;
 
   // Biblioteca de Skills
   listSkills: () => Promise<SkillRecord[]>;

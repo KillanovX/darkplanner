@@ -5,7 +5,13 @@ import { pathToFileURL } from 'node:url';
 import { v4 as uuidv4 } from 'uuid';
 import { SettingsStore, AppSettings } from './services/settingsStore';
 import { ChannelStore, ChannelEditStyle, ChannelVideo } from './services/channelStore';
-import { NicheService, NicheSearchParams, SavedNicheIdea, NicheChannelCard } from './services/nicheService';
+import {
+  NicheService,
+  NicheSearchParams,
+  SavedNicheIdea,
+  NicheChannelCard,
+  FavoriteVideoRecord,
+} from './services/nicheService';
 import { SkillsStore, SkillRecord } from './services/skillsStore';
 import { StudioStore, StudioProject } from './services/studioStore';
 import { FfmpegService } from './services/ffmpegService';
@@ -205,8 +211,14 @@ app.whenReady().then(() => {
     return nicheService.discoverChannels(params, cfg.youtubeApiKey, cfg.defaultRpmUsd);
   });
   ipcMain.handle('niche:catalog-favorite', (_e, channelId: string) => nicheService.toggleFavoriteChannel(channelId));
+  ipcMain.handle('niche:catalog-monetized', (_e, channelId: string) => nicheService.toggleMonetizedChannel(channelId));
   ipcMain.handle('niche:catalog-remove', (_e, channelId: string) => nicheService.removeCatalogChannel(channelId));
+  ipcMain.handle('niche:catalog-clear-demo', () => nicheService.clearDemoCatalog());
   ipcMain.handle('niche:catalog-import', (_e, channels: NicheChannelCard[]) => nicheService.importCatalog(channels));
+  ipcMain.handle('niche:fav-videos-list', () => nicheService.listFavoriteVideos());
+  ipcMain.handle('niche:fav-videos-toggle', (_e, video: Omit<FavoriteVideoRecord, 'savedAt'>) =>
+    nicheService.toggleFavoriteVideo(video)
+  );
 
   // ─── Biblioteca de Skills ──────────────────────────────────────────────────
   ipcMain.handle('skills:list', () => skillsStore.list());

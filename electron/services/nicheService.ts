@@ -74,8 +74,8 @@ export type NicheTag =
   | 'alta_tracao'
   | 'potencial'
   | 'tracao'
-  | 'idade_3_6m'
-  | 'idade_6_12m'
+  | 'monetizado_3_6m'
+  | 'monetizado_6_12m'
   | 'outlier'
   | 'novo';
 
@@ -83,6 +83,7 @@ export interface NicheChannelCard {
   channelId: string;
   title: string;
   avatarUrl: string;
+  category: string;
   niche: string;
   language: string;
   publishedAt: string;
@@ -92,6 +93,9 @@ export interface NicheChannelCard {
   videosPerMonth: number;
   viewsPerMonth: number;
   outlierRatio: number;
+  monetized: boolean;
+  facelessPct: number;
+  isDemo?: boolean;
   topVideos: NicheChannelTopVideo[];
   tags: NicheTag[];
   favorite: boolean;
@@ -99,10 +103,104 @@ export interface NicheChannelCard {
   updatedAt: string;
 }
 
+export interface FavoriteVideoRecord {
+  videoId: string;
+  title: string;
+  thumbnailUrl: string;
+  viewCount: number;
+  url: string;
+  channelId: string;
+  channelTitle: string;
+  niche: string;
+  savedAt: string;
+}
+
 interface NicheStorage {
   trackedRss: TrackedRssChannel[];
   savedIdeas: SavedNicheIdea[];
   catalog: NicheChannelCard[];
+  favoriteVideos: FavoriteVideoRecord[];
+}
+
+export function classifyNicheChannelTags(input: {
+  daysActive: number;
+  totalViews: number;
+  videoCount: number;
+  bestVideoViews: number;
+  monetized: boolean;
+}): { tags: NicheTag[]; outlierRatio: number } {
+  const days = Math.max(1, input.daysActive);
+  const videos = Math.max(1, input.videoCount);
+  const avgViews = Math.max(1, input.totalViews / videos);
+  const outlierRatio = Number((input.bestVideoViews / avgViews).toFixed(2));
+
+  const tags: NicheTag[] = [];
+  const isExplodindo = days < 15 && input.totalViews > 100_000;
+  const isSubindo = days < 15 && input.totalViews >= 50_000 && input.totalViews <= 100_000;
+  const isAltaTracao = days >= 15 && days <= 60 && input.totalViews > 500_000;
+  const isPotencial = days >= 15 && days <= 60 && input.totalViews >= 100_000 && input.totalViews <= 500_000;
+  const isTracaoRecente = days > 60 && days <= 90 && input.totalViews > 200_000;
+  const isOutlier = outlierRatio >= 5 && input.videoCount >= 8 && input.bestVideoViews >= 50_000;
+
+  if (isExplodindo) tags.push('explodindo');
+  if (isSubindo) tags.push('subindo');
+  if (isAltaTracao) tags.push('alta_tracao');
+  if (isPotencial) tags.push('potencial');
+  if (isTracaoRecente) tags.push('tracao');
+  if (isOutlier) tags.push('outlier');
+
+  const inOtherMenu = isExplodindo || isSubindo || isAltaTracao || isPotencial || isTracaoRecente || isOutlier;
+  if (input.monetized && !inOtherMenu) {
+    if (days >= 90 && days <= 180) tags.push('monetizado_3_6m');
+    else if (days > 180 && days <= 365) tags.push('monetizado_6_12m');
+  }
+
+  if (days <= 365) tags.push('novo');
+
+  return { tags, outlierRatio };
+}
+
+function normalizeChannelRecord(ch: Partial<NicheChannelCard> & { channelId: string }): NicheChannelCard {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const publishedAt = ch.publishedAt || nowIso;
+  const daysActive = Math.max(1, (nowMs - (Date.parse(publishedAt) || nowMs)) / 86_400_000);
+  const totalViews = Number(ch.totalViews || 0);
+  const videoCount = Math.max(1, Number(ch.videoCount || 1));
+  const topVideos = ch.topVideos || [];
+  const bestVideoViews = topVideos.reduce((m, v) => Math.max(m, v.viewCount || 0), 0);
+  const monetized = Boolean(ch.monetized);
+  const { tags, outlierRatio } = classifyNicheChannelTags({
+    daysActive,
+    totalViews,
+    videoCount,
+    bestVideoViews,
+    monetized,
+  });
+
+  return {
+    channelId: ch.channelId,
+    title: ch.title || ch.channelId,
+    avatarUrl: ch.avatarUrl || '',
+    category: ch.category || 'Documentary',
+    niche: ch.niche || 'Geral',
+    language: ch.language || 'pt',
+    publishedAt,
+    subscriberCount: Number(ch.subscriberCount || 0),
+    totalViews,
+    videoCount,
+    videosPerMonth: Number(ch.videosPerMonth || 0),
+    viewsPerMonth: Number(ch.viewsPerMonth || 0),
+    outlierRatio: bestVideoViews > 0 ? outlierRatio : Number(ch.outlierRatio || 0),
+    monetized,
+    facelessPct: typeof ch.facelessPct === 'number' ? ch.facelessPct : 75,
+    isDemo: ch.isDemo,
+    topVideos,
+    tags,
+    favorite: Boolean(ch.favorite),
+    addedAt: ch.addedAt || nowIso,
+    updatedAt: ch.updatedAt || nowIso,
+  };
 }
 
 export function parseIsoDurationToSec(iso: string | undefined): number | undefined {
@@ -197,17 +295,18 @@ export class NicheService {
 
   private readStorage(): NicheStorage {
     if (!fs.existsSync(this.filePath)) {
-      return { trackedRss: [], savedIdeas: [], catalog: [] };
+      return { trackedRss: [], savedIdeas: [], catalog: [], favoriteVideos: [] };
     }
     try {
       const data = JSON.parse(fs.readFileSync(this.filePath, 'utf-8')) as Partial<NicheStorage>;
       return {
         trackedRss: data.trackedRss || [],
         savedIdeas: data.savedIdeas || [],
-        catalog: data.catalog || [],
+        catalog: (data.catalog || []).filter((c) => Boolean(c?.channelId)).map(normalizeChannelRecord),
+        favoriteVideos: data.favoriteVideos || [],
       };
     } catch {
-      return { trackedRss: [], savedIdeas: [], catalog: [] };
+      return { trackedRss: [], savedIdeas: [], catalog: [], favoriteVideos: [] };
     }
   }
 
@@ -417,6 +516,15 @@ export class NicheService {
     return data.catalog;
   }
 
+  toggleMonetizedChannel(channelId: string): NicheChannelCard[] {
+    const data = this.readStorage();
+    data.catalog = data.catalog.map((c) =>
+      c.channelId === channelId ? normalizeChannelRecord({ ...c, monetized: !c.monetized }) : c
+    );
+    this.writeStorage(data);
+    return data.catalog;
+  }
+
   removeCatalogChannel(channelId: string): NicheChannelCard[] {
     const data = this.readStorage();
     data.catalog = data.catalog.filter((c) => c.channelId !== channelId);
@@ -424,12 +532,35 @@ export class NicheService {
     return data.catalog;
   }
 
+  clearDemoCatalog(): NicheChannelCard[] {
+    const data = this.readStorage();
+    data.catalog = data.catalog.filter((c) => !c.isDemo);
+    this.writeStorage(data);
+    return data.catalog;
+  }
+
+  listFavoriteVideos(): FavoriteVideoRecord[] {
+    return this.readStorage().favoriteVideos;
+  }
+
+  toggleFavoriteVideo(video: Omit<FavoriteVideoRecord, 'savedAt'>): FavoriteVideoRecord[] {
+    const data = this.readStorage();
+    const exists = data.favoriteVideos.some((v) => v.videoId === video.videoId);
+    if (exists) {
+      data.favoriteVideos = data.favoriteVideos.filter((v) => v.videoId !== video.videoId);
+    } else {
+      data.favoriteVideos.unshift({ ...video, savedAt: new Date().toISOString() });
+    }
+    this.writeStorage(data);
+    return data.favoriteVideos;
+  }
+
   importCatalog(channels: NicheChannelCard[]): NicheChannelCard[] {
     const data = this.readStorage();
     const map = new Map(data.catalog.map((c) => [c.channelId, c]));
     for (const ch of channels) {
       if (!ch?.channelId) continue;
-      map.set(ch.channelId, { ...map.get(ch.channelId), ...ch });
+      map.set(ch.channelId, normalizeChannelRecord({ ...map.get(ch.channelId), ...ch }));
     }
     data.catalog = Array.from(map.values()).sort((a, b) => b.outlierRatio - a.outlierRatio);
     this.writeStorage(data);
@@ -493,23 +624,17 @@ export class NicheService {
       const monthsActive = Math.max(1, daysActive / 30.4375);
       const videosPerMonth = Number((videoCount / monthsActive).toFixed(2));
       const viewsPerMonth = Math.round(totalViews / monthsActive);
-      const avgViewsPerVideo = Math.max(1, totalViews / videoCount);
       const bestVideoViews = chVideos[0]?.viewCount || 0;
-      const outlierRatio = Number((bestVideoViews / avgViewsPerVideo).toFixed(2));
-
-      // Fórmulas exatas mapeadas do vídeo #09 (IXkUIPsv1UA)
-      const tags: NicheTag[] = [];
-      if (daysActive < 15 && totalViews > 100_000) tags.push('explodindo');
-      if (daysActive < 15 && totalViews >= 50_000 && totalViews <= 100_000) tags.push('subindo');
-      if (daysActive >= 15 && daysActive <= 60 && totalViews > 500_000) tags.push('alta_tracao');
-      if (daysActive >= 15 && daysActive <= 60 && totalViews >= 100_000 && totalViews <= 500_000) tags.push('potencial');
-      if (daysActive > 60 && daysActive <= 90 && totalViews > 200_000) tags.push('tracao');
-      if (daysActive >= 90 && daysActive <= 180) tags.push('idade_3_6m');
-      if (daysActive > 180 && daysActive <= 365) tags.push('idade_6_12m');
-      if (outlierRatio >= 5 && videoCount >= 8 && bestVideoViews >= 50_000) tags.push('outlier');
-      if (daysActive <= 365) tags.push('novo');
-
       const prev = existingMap.get(ch.id);
+      const monetized = prev?.monetized ?? false;
+      const { tags, outlierRatio } = classifyNicheChannelTags({
+        daysActive,
+        totalViews,
+        videoCount,
+        bestVideoViews,
+        monetized,
+      });
+
       const mergedTop = [...chVideos.map((v) => ({
         videoId: v.videoId,
         title: v.title,
@@ -525,6 +650,7 @@ export class NicheService {
         channelId: ch.id,
         title: ch.snippet?.title || chVideos[0]?.channelTitle || ch.id,
         avatarUrl: ch.snippet?.thumbnails?.medium?.url || ch.snippet?.thumbnails?.default?.url || '',
+        category: prev?.category || 'Documentary',
         niche: params.query.trim() || prev?.niche || 'Geral',
         language: params.relevanceLanguage || ch.snippet?.defaultLanguage || prev?.language || 'pt',
         publishedAt,
@@ -534,6 +660,9 @@ export class NicheService {
         videosPerMonth,
         viewsPerMonth,
         outlierRatio,
+        monetized,
+        facelessPct: prev?.facelessPct ?? 75,
+        isDemo: false,
         topVideos: mergedTop,
         tags,
         favorite: prev?.favorite || false,
