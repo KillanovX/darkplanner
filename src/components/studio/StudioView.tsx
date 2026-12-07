@@ -2,12 +2,24 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KenBurnsMode,
   StudioClip,
+  StudioLook,
+  StudioPlanStepId,
   StudioProject,
+  StudioProjectConfig,
   StudioProjectSummary,
   StudioSnapshot,
   TrackKind,
   TransitionKind,
 } from '../../types';
+import {
+  applyEditorialDirection,
+  applySmartHighlights,
+  DEFAULT_STUDIO_CONFIG,
+  duplicateClip,
+  LOOK_OPTIONS,
+  PLAN_STEPS,
+  splitClipAtTime,
+} from '../../lib/studioDirection';
 import { MaterialIcon } from '../MaterialIcon';
 
 interface StudioViewProps {
@@ -181,21 +193,109 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
     await commitProject({ ...project, clips: nextClips }, false);
   };
 
-  // Atalhos Ctrl+Z / Ctrl+Y
+  const projectConfig: StudioProjectConfig = useMemo(
+    () => ({
+      ...DEFAULT_STUDIO_CONFIG,
+      ...(project?.config || {}),
+      planSteps: { ...DEFAULT_STUDIO_CONFIG.planSteps, ...(project?.config?.planSteps || {}) },
+    }),
+    [project?.config]
+  );
+
+  const updateProjectConfig = async (patch: Partial<StudioProjectConfig>) => {
+    if (!project) return;
+    await commitProject(
+      {
+        ...project,
+        config: {
+          ...projectConfig,
+          ...patch,
+          planSteps: { ...projectConfig.planSteps, ...(patch.planSteps || {}) },
+        },
+      },
+      false
+    );
+  };
+
+  const toggleTrackMute = async (track: TrackKind) => {
+    const set = new Set(projectConfig.mutedTracks);
+    if (set.has(track)) set.delete(track);
+    else set.add(track);
+    await updateProjectConfig({ mutedTracks: Array.from(set) });
+  };
+
+  const togglePlanStep = async (stepId: StudioPlanStepId) => {
+    await updateProjectConfig({
+      planSteps: { ...projectConfig.planSteps, [stepId]: !projectConfig.planSteps[stepId] },
+    });
+  };
+
+  const handleApplyDirection = async () => {
+    if (!project) return;
+    const nextClips = applyEditorialDirection(project.clips, projectConfig.intensity);
+    await commitProject({
+      ...project,
+      clips: nextClips,
+      config: { ...projectConfig, planSteps: { ...projectConfig.planSteps, direcao: true } },
+    });
+    flash(`Direção Editorial aplicada (intensidade ${projectConfig.intensity}).`);
+  };
+
+  const handleSmartHighlights = async () => {
+    if (!project) return;
+    const nextClips = applySmartHighlights(project.clips);
+    await commitProject({
+      ...project,
+      clips: nextClips,
+      config: { ...projectConfig, planSteps: { ...projectConfig.planSteps, destaques: true } },
+    });
+    flash('Destaques tipográficos sorteados automaticamente.');
+  };
+
+  const handleSplitSelected = async () => {
+    if (!project || !selectedClipId) return;
+    const nextClips = splitClipAtTime(project.clips, selectedClipId, playhead);
+    if (nextClips.length === project.clips.length) {
+      flash('Posicione a agulha dentro do clipe selecionado para dividir.');
+      return;
+    }
+    await commitProject({ ...project, clips: nextClips });
+    flash('Clipe dividido na agulha.');
+  };
+
+  const handleDuplicateSelected = async () => {
+    if (!project || !selectedClipId) return;
+    const nextClips = duplicateClip(project.clips, selectedClipId);
+    await commitProject({ ...project, clips: nextClips });
+    flash('Clipe duplicado.');
+  };
+
+  const activeLookFilter =
+    LOOK_OPTIONS.find((l) => l.id === projectConfig.look)?.cssFilter || 'none';
+
+  // Atalhos Ctrl+Z / Ctrl+Y / Ctrl+D / S (split)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!project) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
         handleUndo();
       } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
         e.preventDefault();
         handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedClipId) {
+        e.preventDefault();
+        handleDuplicateSelected();
+      } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 's' && selectedClipId) {
+        e.preventDefault();
+        handleSplitSelected();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [project, undoStack, redoStack]);
+  }, [project, undoStack, redoStack, selectedClipId, playhead]);
 
   // Drag-to-move e drag-to-resize na timeline
   useEffect(() => {
@@ -578,6 +678,73 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
         </div>
       </header>
 
+      {/* Barra de Plano de 6 Passos + Look + Direção Editorial */}
+      <div className="px-4 py-2 bg-surface-900/90 border-b border-surface-700/60 flex flex-wrap items-center justify-between gap-3 text-[11px] shrink-0">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-zinc-500 font-medium mr-1">Plano:</span>
+          {PLAN_STEPS.map((step, idx) => {
+            const done = projectConfig.planSteps[step.id];
+            return (
+              <button
+                key={step.id}
+                onClick={() => togglePlanStep(step.id)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
+                  done
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-surface-850 border-surface-700/70 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <span className="font-mono text-[10px]">{idx + 1}.</span>
+                <span>{step.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <select
+            value={projectConfig.look}
+            onChange={(e) => updateProjectConfig({ look: e.target.value as StudioLook })}
+            title="Look cinematográfico (Color Grading)"
+            className="bg-surface-850 border border-surface-700 rounded px-2 py-1 text-zinc-200"
+          >
+            {LOOK_OPTIONS.map((l) => (
+              <option key={l.id} value={l.id}>
+                Look: {l.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={projectConfig.intensity}
+            onChange={(e) => updateProjectConfig({ intensity: Number(e.target.value) })}
+            title="Intensidade da Direção Editorial"
+            className="bg-surface-850 border border-surface-700 rounded px-2 py-1 text-zinc-200"
+          >
+            <option value={20}>Ritmo: Calmo (20)</option>
+            <option value={50}>Ritmo: Equilibrado (50)</option>
+            <option value={75}>Ritmo: Dinâmico (75)</option>
+            <option value={95}>Ritmo: Intenso (95)</option>
+          </select>
+
+          <button
+            onClick={handleApplyDirection}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-accent-500/15 hover:bg-accent-500/25 border border-accent-500/35 text-accent-300 font-medium"
+          >
+            <MaterialIcon name="auto_awesome" size={14} />
+            Aplicar Direção
+          </button>
+
+          <button
+            onClick={handleSmartHighlights}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/35 text-purple-300 font-medium"
+          >
+            <MaterialIcon name="format_quote" size={14} />
+            Sortear Destaques
+          </button>
+        </div>
+      </div>
+
       {/* Snapshots bar */}
       {showSnapshots && (
         <div className="px-4 py-2 bg-surface-900 border-b border-surface-700 flex items-center gap-2 overflow-x-auto text-xs">
@@ -611,10 +778,11 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
               project.aspectRatio === '16:9' ? 'w-full max-w-[680px] aspect-video' : 'h-full max-h-[380px] aspect-[9/16]'
             }`}
           >
-            {activeVideoClip?.sourcePath ? (
+            {activeVideoClip?.sourcePath && !projectConfig.mutedTracks.includes('video') ? (
               activeVideoClip.mediaKind === 'video' ? (
                 <video
                   src={window.darkplanner.mediaToUrl(activeVideoClip.sourcePath)}
+                  style={{ filter: activeLookFilter }}
                   className="w-full h-full object-cover"
                   muted
                 />
@@ -622,7 +790,7 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
                 <img
                   src={window.darkplanner.mediaToUrl(activeVideoClip.sourcePath)}
                   alt={activeVideoClip.name}
-                  style={kenBurnsStyle}
+                  style={{ ...kenBurnsStyle, filter: activeLookFilter }}
                   className="w-full h-full object-cover transition-transform duration-75"
                 />
               )
@@ -853,6 +1021,25 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
               <MaterialIcon name="title" size={15} />
               + Destaque
             </button>
+            <div className="w-px h-4 bg-surface-700 mx-1" />
+            <button
+              onClick={handleSplitSelected}
+              disabled={!selectedClipId}
+              title="Dividir clipe selecionado na agulha (tecla S)"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-35 text-zinc-200"
+            >
+              <MaterialIcon name="content_cut" size={14} />
+              Dividir
+            </button>
+            <button
+              onClick={handleDuplicateSelected}
+              disabled={!selectedClipId}
+              title="Duplicar clipe selecionado (Ctrl+D)"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-35 text-zinc-200"
+            >
+              <MaterialIcon name="content_copy" size={14} />
+              Duplicar
+            </button>
           </div>
           <div className="flex items-center gap-2 text-[11px] text-zinc-400">
             <MaterialIcon name="zoom_in" size={15} />
@@ -900,9 +1087,25 @@ export const StudioView: React.FC<StudioViewProps> = ({ initialProjectId, onExpo
               const trackClips = project.clips.filter((c) => c.track === track.id);
               return (
                 <div key={track.id} className="h-11 border-b border-surface-700/40 flex items-center relative">
-                  <div className="w-40 shrink-0 px-3 h-full border-r border-surface-700/60 bg-surface-900 flex items-center gap-2 text-xs text-zinc-400 sticky left-0 z-10">
-                    <MaterialIcon name={track.icon} size={15} />
-                    <span className="truncate">{track.label}</span>
+                  <div className="w-40 shrink-0 px-2.5 h-full border-r border-surface-700/60 bg-surface-900 flex items-center justify-between gap-1 text-xs text-zinc-400 sticky left-0 z-10">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <MaterialIcon name={track.icon} size={14} />
+                      <span className="truncate">{track.label}</span>
+                    </span>
+                    <button
+                      onClick={() => toggleTrackMute(track.id)}
+                      title={projectConfig.mutedTracks.includes(track.id) ? 'Reativar faixa' : 'Mutar faixa'}
+                      className={`p-0.5 rounded ${
+                        projectConfig.mutedTracks.includes(track.id)
+                          ? 'text-rose-400 bg-rose-500/15'
+                          : 'text-zinc-500 hover:text-zinc-200'
+                      }`}
+                    >
+                      <MaterialIcon
+                        name={projectConfig.mutedTracks.includes(track.id) ? 'volume_off' : 'volume_up'}
+                        size={14}
+                      />
+                    </button>
                   </div>
                   <div className="relative flex-1 h-full">
                     {trackClips.map((clip) => {

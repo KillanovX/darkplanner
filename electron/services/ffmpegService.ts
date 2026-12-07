@@ -122,15 +122,26 @@ export class FfmpegService {
 
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
-    const videoClips = project.clips
-      .filter((c) => c.track === 'video' && c.sourcePath && fs.existsSync(c.sourcePath))
-      .sort((a, b) => a.startSec - b.startSec);
+    const muted = new Set(project.config?.mutedTracks || []);
+    const videoClips = muted.has('video')
+      ? []
+      : project.clips
+          .filter((c) => c.track === 'video' && c.sourcePath && fs.existsSync(c.sourcePath))
+          .sort((a, b) => a.startSec - b.startSec);
     const audioClips = project.clips
-      .filter((c) => (c.track === 'narration' || c.track === 'music') && c.sourcePath && fs.existsSync(c.sourcePath))
+      .filter(
+        (c) =>
+          (c.track === 'narration' || c.track === 'music') &&
+          !muted.has(c.track) &&
+          c.sourcePath &&
+          fs.existsSync(c.sourcePath)
+      )
       .sort((a, b) => a.startSec - b.startSec);
-    const textClips = project.clips
-      .filter((c) => c.track === 'text' && (c.text || '').trim().length > 0)
-      .sort((a, b) => a.startSec - b.startSec);
+    const textClips = muted.has('text')
+      ? []
+      : project.clips
+          .filter((c) => c.track === 'text' && (c.text || '').trim().length > 0)
+          .sort((a, b) => a.startSec - b.startSec);
 
     const args: string[] = ['-y'];
     const filterParts: string[] = [];
@@ -187,6 +198,19 @@ export class FfmpegService {
       );
       currentVideoLabel = nextLabel;
       inputIdx += 1;
+    }
+
+    // Look cinematográfico global (color grading do projeto)
+    const look = project.config?.look || 'neutro';
+    const lookFilterMap: Record<string, string> = {
+      'cinema-sombrio': 'eq=contrast=1.14:brightness=-0.04:saturation=0.86,vignette=PI/4',
+      'doc-quente': 'eq=contrast=1.08:saturation=1.08,colorbalance=rs=0.06:gs=0.02:bs=-0.06',
+      noir: 'hue=s=0,eq=contrast=1.28:brightness=-0.03,vignette=PI/3.5',
+      'arquivo-vintage': 'eq=contrast=1.05:saturation=0.72,colorbalance=rs=0.08:gs=0.03:bs=-0.09,vignette=PI/4',
+    };
+    if (look !== 'neutro' && lookFilterMap[look]) {
+      filterParts.push(`[${currentVideoLabel}]${lookFilterMap[look]}[vlook]`);
+      currentVideoLabel = 'vlook';
     }
 
     // Textos / Destaques

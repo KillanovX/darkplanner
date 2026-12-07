@@ -164,6 +164,15 @@ export interface TtsGenerateResult {
 export type TrackKind = 'video' | 'text' | 'narration' | 'music';
 export type KenBurnsMode = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
 export type TransitionKind = 'none' | 'fade' | 'dissolve' | 'wipe';
+export type StudioLook = 'neutro' | 'cinema-sombrio' | 'doc-quente' | 'noir' | 'arquivo-vintage';
+export type StudioPlanStepId = 'narracao' | 'sincronia' | 'direcao' | 'destaques' | 'conferencia' | 'export';
+
+export interface StudioProjectConfig {
+  look: StudioLook;
+  intensity: number;
+  mutedTracks: TrackKind[];
+  planSteps: Record<StudioPlanStepId, boolean>;
+}
 
 export interface StudioClip {
   id: string;
@@ -203,6 +212,7 @@ export interface StudioProject extends StudioProjectSummary {
   width: number;
   height: number;
   clips: StudioClip[];
+  config?: StudioProjectConfig;
   createdAt: string;
 }
 
